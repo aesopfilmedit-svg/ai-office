@@ -52,6 +52,7 @@ async function onboarding(user) {
 
 /* ---------- 主畫面 ---------- */
 let office = null, me = null;
+const ACTIVE = ['claude', 'codex']; // 辦公室只放這兩組
 const S = { profiles: new Map(), agents: new Map(), tasks: new Map() };
 let lf = 'all';
 
@@ -88,12 +89,13 @@ function agentView() {
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
       lowQuota: a.owner === me.id && a.daily_limit > 0 && usedToday(a.id) / a.daily_limit >= 0.8,
     };
-  }).filter((v) => S.profiles.has(v.a.owner));
+  }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }
 
 function render() {
   const views = agentView();
   office?.sync(views);
+  renderTimeline(views);
   const mine = views.filter((v) => v.mine).sort((x, y) => x.team - y.team);
   const working = views.filter((v) => v.state === 'working').length;
   $('st').textContent = `全辦公室工作中 ${working}・共 ${views.length} 位`;
@@ -112,11 +114,12 @@ function render() {
   const kindOf = (t) => S.agents.get(t.agent_id)?.kind;
   const mx = Math.max(1, ...KINDS.map((k) => done.filter((t) => kindOf(t) === k).length));
   $('chart').innerHTML = KINDS.map((k, i) => {
+    if (!ACTIVE.includes(k)) return '';
     const all = done.filter((t) => kindOf(t) === k), my = all.filter((t) => t.owner === me.id).length;
     return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
   // 紀錄
-  const rows = [...S.tasks.values()].filter((t) => lf === 'all' || mineT(t))
+  const rows = [...S.tasks.values()].filter((t) => ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)))
     .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);
   $('log').innerHTML = rows.length ? rows.map((t) => {
     const a = S.agents.get(t.agent_id), team = KINDS.indexOf(a?.kind), prof = S.profiles.get(t.owner);
@@ -129,6 +132,31 @@ function render() {
     <div class="lx">${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
   $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
+}
+
+/* ---------- 今日時間軸 ---------- */
+function renderTimeline(views) {
+  const now = Date.now(), t0 = today0().getTime();
+  const tasks = [...S.tasks.values()].filter((t) => t.started_at && new Date(t.started_at).getTime() >= t0 && t.status !== 'queued');
+  const first = Math.min(now - 4 * 3600e3, ...tasks.map((t) => new Date(t.started_at).getTime()));
+  const a = Math.max(t0, Math.floor(first / 3600e3) * 3600e3), b = Math.ceil((now + 1800e3) / 3600e3) * 3600e3, span = b - a;
+  const pct = (ms) => ((ms - a) / span) * 100;
+  const hrs = []; for (let h = a; h <= b; h += 3600e3) hrs.push(h);
+  const rows = views.slice().sort((x, y) => (y.mine - x.mine) || x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
+  let mineMs = 0;
+  const body = rows.map((v) => {
+    const ts = tasks.filter((t) => t.agent_id === v.id);
+    const bars = ts.map((t) => {
+      const s = new Date(t.started_at).getTime(), e = t.finished_at ? new Date(t.finished_at).getTime() : t.status === 'running' ? now : s + 60e3;
+      if (v.mine) mineMs += e - s;
+      const direct = t.note === '直接使用';
+      return `<i class="${direct ? 'dir' : ''} ${t.status === 'running' ? 'live' : ''}" style="left:${pct(s)}%;width:max(3px,${pct(e) - pct(s)}%)" title="${esc(t.title)}｜${hm(t.started_at)}–${t.finished_at ? hm(t.finished_at) : '進行中'}"></i>`;
+    }).join('');
+    return `<div class="tr" style="--c:${TC[v.team]}"><span class="tn"><b class="fi">${FICON[v.accessory] || ''}</b>${esc(v.mine ? '你' : v.ownerName)}・${TEAMS[v.team]}</span><div class="tt">${bars}</div></div>`;
+  }).join('');
+  const axis = `<div class="tr ax"><span class="tn"></span><div class="tt">${hrs.filter((h) => pct(h) > 1 && pct(h) < 98).map((h) => `<s style="left:${pct(h)}%">${new Date(h).getHours()}</s>`).join('')}<em style="left:${pct(now)}%"></em></div></div>`;
+  $('tl').innerHTML = body ? axis + body : '<p class="hint">今天還沒有人上班。</p>';
+  $('tlSum').textContent = `你的 AI 今天上班 ${span ? (mineMs < 3600e3 ? Math.round(mineMs / 60e3) + ' 分鐘' : (mineMs / 3600e3).toFixed(1) + ' 小時') : ''}`;
 }
 
 /* ---------- 派工 ---------- */
@@ -215,7 +243,7 @@ function lkRender() {
     const on = a && online(a);
     return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
-  }).join('') + `<div class="lk" style="--c:${TC[KINDS.indexOf('gpt')]}"><span class="dot"></span><b>GPT</b><small>和 Codex 共用你的 ChatGPT 帳號，連好 Codex 就能用（只寫文字、不動檔案）</small></div>` + Object.entries(OFF).map(([k, t]) => `<div class="lk" style="--c:${TC[KINDS.indexOf(k)]}"><span class="dot"></span><b>${TEAMS[KINDS.indexOf(k)]}</b><small>${t.split('，')[0]}，目前不使用</small></div>`).join('');
+  }).join('');
   $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
 }
 function lkShow(r) {
@@ -278,8 +306,8 @@ async function start(user) {
   if (!office) {
     office = createOffice($('stage'), $('ov'));
     $('load')?.remove();
-    seg('sPal', (v) => office.setPal(v)); seg('sView', (v) => office.setView(v));
-    for (const id of ['sPal', 'sView']) {
+    seg('sView', (v) => office.setView(v));
+    for (const id of ['sView']) {
       let v = null; try { v = localStorage.getItem('ai-office-' + id); } catch {}
       if (v) document.querySelector(`#${id} button[data-v="${v}"]`)?.click();
     }
