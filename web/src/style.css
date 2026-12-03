@@ -137,3 +137,7 @@ dialog label.tog small{flex-basis:100%;font-weight:400;color:var(--mut)}
 .ax s{position:absolute;top:0;transform:translateX(-50%);font-size:11px;color:var(--mut);text-decoration:none}
 .ax em{position:absolute;top:14px;height:8px;width:2px;background:var(--acc);border-radius:1px}
 @media(max-width:1000px){.app{height:auto}.app>aside{grid-column:1;grid-row:auto}.tl{grid-row:auto;max-height:none}}
+/* 剩餘額度 */
+.qa{display:grid;gap:3px;margin:2px 0 4px}
+.qr{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;column-gap:6px;font-size:11px;color:var(--mut)}
+.qr small{grid-column:1/-1;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qr small b{color:var(--ink)}

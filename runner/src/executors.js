@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import spawn from 'cross-spawn';
+import { claudeFromEvents } from './quota.js';
 
 // 每個執行器都只在 cwd（該 AI 專屬的工作資料夾）裡工作。
 // 指令參數用陣列傳遞、不經過 shell，所以任務內容不會被當成指令執行。
@@ -28,12 +29,14 @@ function run(command, args, { cwd, signal, env }) {
 const tail = (s, n = 400) => (s || '').trim().slice(-n);
 
 async function claude(prompt, cfg, ctx) {
-  const args = ['-p', prompt, '--output-format', 'json', '--permission-mode', cfg.permissionMode || 'acceptEdits', ...(cfg.extraArgs || [])];
+  const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', cfg.permissionMode || 'acceptEdits', ...(cfg.extraArgs || [])];
   const r = await run(cfg.command || 'claude', args, ctx);
-  let j = null;
-  try { j = JSON.parse(r.out.trim().split('\n').pop()); } catch {}
-  if (j) return { ok: r.code === 0 && !j.is_error, result: j.result ?? '', cost: j.total_cost_usd ?? null, note: j.is_error ? tail(j.result, 200) : null };
-  return { ok: false, result: r.out, note: tail(r.err) || `結束代碼 ${r.code}` };
+  const events = [];
+  for (const line of r.out.split('\n')) { const t = line.trim(); if (!t.startsWith('{')) continue; try { events.push(JSON.parse(t)); } catch {} }
+  const j = [...events].reverse().find((e) => e.type === 'result');
+  const quota = claudeFromEvents(events);
+  if (j) return { ok: r.code === 0 && !j.is_error, result: j.result ?? '', cost: j.total_cost_usd ?? null, note: j.is_error ? tail(j.result, 200) : null, quota };
+  return { ok: false, result: r.out, note: tail(r.err) || `結束代碼 ${r.code}`, quota };
 }
 
 async function codex(prompt, cfg, ctx) {

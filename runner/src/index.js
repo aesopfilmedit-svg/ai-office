@@ -5,6 +5,7 @@ import { EXECUTORS, checkInstalled } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
 import { startActivity } from './activity.js';
+import { codexQuota, claudeFromStatus } from './quota.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -81,6 +82,21 @@ const beat = async () => {
 };
 const beatTimer = setInterval(beat, 30_000);
 
+// ---------- 剩餘額度（5 小時、每週）----------
+let quotaColWarned = false;
+async function saveQuota(agentId, q) {
+  if (!q) return;
+  const slot = ready.get(agentId); const old = slot?.agent.quota || {};
+  const merged = { ...old, ...q, at: new Date().toISOString() };
+  if (JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...merged, at: 0 })) return;
+  const { error } = await sb.from('agents').update({ quota: merged }).eq('id', agentId);
+  if (error) { if (!quotaColWarned) { quotaColWarned = true; log('記錄額度失敗（資料庫可能還沒加 quota 欄位）：', error.message); } return; }
+  if (slot) slot.agent.quota = merged;
+}
+function checkCodexQuota() {
+  for (const [id, slot] of ready) if (slot.kind === 'codex') saveQuota(id, codexQuota(slot.env?.CODEX_HOME));
+}
+
 // ---------- 執行 ----------
 const busy = new Map(); // agent_id -> { taskId, abort }
 
@@ -104,6 +120,8 @@ async function runTask(task, slot) {
     const r = await EXECUTORS[slot.kind](prompt, slot.cfg, { cwd: slot.dir, signal: abort.signal, env: slot.env });
     result = r.result || '';
     cost = r.cost ?? null;
+    if (r.quota) saveQuota(task.agent_id, r.quota);
+    if (slot.kind === 'codex') saveQuota(task.agent_id, codexQuota(slot.env?.CODEX_HOME));
     if (abort.signal.aborted) { status = 'failed'; note = '超過時間上限或已停止'; }
     else { status = r.ok ? 'done' : 'failed'; note = r.note || null; }
   } catch (e) {
@@ -195,12 +213,19 @@ const activity = startActivity({
   agentFor: (kind) => [...ready.values()].find((x) => x.agent.owner === user.id && x.kind === kind)?.agent
     || null,
   isBusy: (id) => busy.has(id),
+  onQuota: (kind, rl) => {
+    const a = [...ready.values()].find((x) => x.agent.owner === user.id && x.kind === kind)?.agent;
+    if (a) saveQuota(a.id, kind === 'claude' ? claudeFromStatus(rl) : rl);
+  },
+  onStop: (kind) => { if (kind === 'codex') checkCodexQuota(); },
 });
+const quotaTimer = setInterval(checkCodexQuota, 3 * 60_000);
+checkCodexQuota();
 
 // ---------- 結束 ----------
 async function shutdown() {
   log('正在結束…');
-  clearInterval(beatTimer); clearInterval(pollTimer); clearInterval(refreshTimer);
+  clearInterval(beatTimer); clearInterval(pollTimer); clearInterval(refreshTimer); clearInterval(quotaTimer);
   for (const b of busy.values()) b.abort.abort();
   await activity.stop().catch(() => {});
   const ids = [...ready.keys()];

@@ -23,7 +23,16 @@ function merge(file, kind, events) {
   console.log(`✔ 已裝好 ${kind} 通報：${file}`);
 }
 
+function statusLine(file) {
+  let j = {}; try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return; }
+  if (j.statusLine && !String(j.statusLine.command || '').includes(MARK)) { console.log('ℹ Claude Code 已經有自己的狀態列，略過（額度改由派工時更新）'); return; }
+  j.statusLine = { type: 'command', command: cmd('claude', 'status') };
+  fs.writeFileSync(file, JSON.stringify(j, null, 2));
+  console.log('✔ 已裝好 Claude 額度狀態列');
+}
+
 const home = os.homedir();
 merge(path.join(home, '.claude', 'settings.json'), 'claude', { UserPromptSubmit: 'start', Stop: 'stop', SessionEnd: 'stop' });
+statusLine(path.join(home, '.claude', 'settings.json'));
 merge(path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'hooks.json'), 'codex', { UserPromptSubmit: 'start', Stop: 'stop', SessionEnd: 'stop' });
 console.log('完成。Codex 第一次打開時會請你確認新的 hooks（輸入 /hooks 按同意即可）。');

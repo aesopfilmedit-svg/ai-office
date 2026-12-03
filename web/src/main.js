@@ -69,6 +69,25 @@ async function load() {
   S.tasks = new Map([...(t1.data || []), ...(t2.data || [])].map((x) => [x.id, x]));
 }
 
+// 剩餘額度：quota = { five_hour: { used, resets_at }, seven_day: {...} }
+const qw = (a, k) => { const w = a.quota?.[k]; return w && (!w.resets_at || w.resets_at * 1000 > Date.now()) ? w : null; };
+const quotaLeft = (a) => Math.min(...['five_hour', 'seven_day'].map((k) => { const w = qw(a, k); return w?.used != null ? 100 - w.used : 100; }));
+function resetText(sec) {
+  if (!sec) return '';
+  const d = new Date(sec * 1000), ms = d - Date.now();
+  if (ms < 3600e3) return `${Math.max(1, Math.round(ms / 60e3))} 分後重置`;
+  if (ms < 24 * 3600e3) return `${Math.floor(ms / 3600e3)} 時 ${Math.round((ms % 3600e3) / 60e3)} 分後重置`;
+  return `週${'日一二三四五六'[d.getDay()]} ${hm(d.toISOString())} 重置`;
+}
+function quotaHtml(a) {
+  const rows = [['five_hour', '5 小時'], ['seven_day', '本週']].map(([k, label]) => {
+    const w = qw(a, k);
+    if (!w) return `<div class="qr"><span>${label}</span><div class="q"><i style="width:100%;opacity:.25"></i></div><small>還沒有資料</small></div>`;
+    const left = w.used != null ? Math.max(0, Math.round(100 - w.used)) : null;
+    return `<div class="qr"><span>${label}</span><div class="q"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 100}%"></i></div><small><b>${left != null ? '剩 ' + left + '%' : '—'}</b> ${resetText(w.resets_at)}</small></div>`;
+  }).join('');
+  return `<div class="qa">${rows}</div>`;
+}
 const online = (a) => a.runner_ready && a.last_seen && Date.now() - new Date(a.last_seen).getTime() < 90_000;
 function usedToday(agentId) {
   const t0 = today0().getTime();
@@ -87,7 +106,7 @@ function agentView() {
     return {
       id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事',
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
-      lowQuota: a.owner === me.id && a.daily_limit > 0 && usedToday(a.id) / a.daily_limit >= 0.8,
+      lowQuota: a.owner === me.id && quotaLeft(a) < 20,
     };
   }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }
@@ -104,7 +123,7 @@ function render() {
     const stt = { working: '工作中', queued: '排隊中', idle: '待命', offline: '離線' }[v.state];
     const line = v.task ? v.task.title : v.state === 'offline' ? (OFF[v.a.kind] || '還沒連結：按「連結我的 AI」') : '在休息區閒晃';
     return `<div class="mc" style="--c:${TC[v.team]}"><div class="mh"><span class="dot"></span><b>${TEAMS[v.team]}</b><span class="stt ${v.state === 'working' || v.state === 'queued' ? 'on' : ''}">${stt}</span></div>
-    <div class="mt">${esc(line)}</div><div class="q"><i class="${v.lowQuota ? 'low' : ''}" style="width:${lim ? Math.min(100, (used / lim) * 100) : 0}%"></i></div>
+    <div class="mt">${esc(line)}</div>${quotaHtml(v.a)}
     <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
   }).join('');
   $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && !OFF[v.a.kind]);
@@ -119,7 +138,7 @@ function render() {
     return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
   // 紀錄
-  const rows = [...S.tasks.values()].filter((t) => ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)))
+  const rows = [...S.tasks.values()].filter((t) => t.note !== '直接使用' && ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)))
     .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);
   $('log').innerHTML = rows.length ? rows.map((t) => {
     const a = S.agents.get(t.agent_id), team = KINDS.indexOf(a?.kind), prof = S.profiles.get(t.owner);

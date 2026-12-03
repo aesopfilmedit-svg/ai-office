@@ -9,7 +9,7 @@ const NOTE = '直接使用';
 const QUIET_MS = 20_000;       // 停下來 20 秒後才算下班，避免一問一答之間小人來回跑
 const STALE_MS = 15 * 60_000;  // 15 分鐘沒消息就當作已經結束（例如視窗直接被關掉）
 
-export function startActivity({ sb, user, agentFor, isBusy }) {
+export function startActivity({ sb, user, agentFor, isBusy, onQuota, onStop }) {
   const st = {}; // kind -> { sessions: Map(sid -> lastSeen), taskId, endTimer }
 
   async function begin(kind) {
@@ -42,7 +42,7 @@ export function startActivity({ sb, user, agentFor, isBusy }) {
     const key = sid || 'default';
     clearTimeout(s.endTimer); s.endTimer = null;
     if (ev === 'start') { s.sessions.set(key, Date.now()); begin(kind); }
-    else s.sessions.delete(key);
+    else { s.sessions.delete(key); onStop?.(kind); }
     if (!s.sessions.size) s.endTimer = setTimeout(() => end(kind), QUIET_MS);
   }
 
@@ -54,12 +54,13 @@ export function startActivity({ sb, user, agentFor, isBusy }) {
   }, 60_000);
 
   const server = http.createServer((req, res) => {
-    if (req.method !== 'POST' || req.url !== '/activity') { res.writeHead(404).end(); return; }
+    if (req.method !== 'POST' || (req.url !== '/activity' && req.url !== '/quota')) { res.writeHead(404).end(); return; }
     let body = '';
-    req.on('data', (d) => { body += d; if (body.length > 4096) req.destroy(); });
+    req.on('data', (d) => { body += d; if (body.length > 8192) req.destroy(); });
     req.on('end', () => {
       res.writeHead(204).end();
       try {
+        if (req.url === '/quota') { const { kind, rate_limits } = JSON.parse(body); if (kind === 'claude' && rate_limits) onQuota?.(kind, rate_limits); return; }
         const { kind, ev, sid } = JSON.parse(body);
         if (['claude', 'codex', 'gemini'].includes(kind) && ['start', 'stop'].includes(ev)) onEvent(kind, ev, String(sid || '').slice(0, 80));
       } catch {}

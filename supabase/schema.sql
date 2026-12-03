@@ -206,3 +206,6 @@ where not exists (select 1 from public.members where is_admin)
 -- ---------- 把自己加進白名單 ----------
 -- 把下面的 email 換成你登入用的 email，再執行這一行：
 -- insert into public.members (email, is_admin) values ('you@example.com', true);
+
+-- 剩餘額度（5 小時、每週）
+alter table public.agents add column if not exists quota jsonb;
