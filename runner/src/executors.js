@@ -6,12 +6,12 @@ import spawn from 'cross-spawn';
 // 每個執行器都只在 cwd（該 AI 專屬的工作資料夾）裡工作。
 // 指令參數用陣列傳遞、不經過 shell，所以任務內容不會被當成指令執行。
 
-function run(command, args, { cwd, signal }) {
+function run(command, args, { cwd, signal, env }) {
   return new Promise((resolve) => {
     let out = '', err = '';
     let child;
     try {
-      child = spawn(command, args, { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(command, args, { cwd, env: { ...process.env, ...(env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ code: -1, out, err: String(e?.message || e) });
       return;

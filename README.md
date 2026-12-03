@@ -109,3 +109,10 @@ npm run dev
 alter table public.profiles drop constraint if exists profiles_accessory_check;
 alter table public.profiles add constraint profiles_accessory_check check (accessory between 0 and 7);
 ```
+
+## 升級：一台電腦替大家跑 AI
+
+1. 在 Supabase 的 SQL Editor 執行 `supabase/upgrade-2-shared-runner.sql`（最早加入的成員會自動變成代跑主機）。
+2. 代跑主機的電腦：安裝 Claude Code、Codex、Gemini 三個工具，`cd runner && npm run login`，再 `npm start` 並保持開著。
+3. 每位同事：打開網頁按「連結我的 AI」，各自用自己的帳號登入。登入資料存在代跑電腦的 `~/.ai-office/members/<成員>/`，彼此分開。
+4. 想讓同事派工給你的 AI：在同一個視窗打開「開放給別人派工」。

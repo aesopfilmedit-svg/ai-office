@@ -100,12 +100,12 @@ function render() {
   $('mine').innerHTML = mine.map((v) => {
     const used = usedToday(v.id), lim = v.a.daily_limit;
     const stt = { working: '工作中', queued: '排隊中', idle: '待命', offline: '離線' }[v.state];
-    const line = v.task ? v.task.title : v.state === 'offline' ? '執行程式沒開或沒設定這個 AI' : '在休息區閒晃';
+    const line = v.task ? v.task.title : v.state === 'offline' ? (v.a.kind === 'gpt' ? 'GPT 需要 API，目前不使用' : '還沒連結：按「連結我的 AI」') : '在休息區閒晃';
     return `<div class="mc" style="--c:${TC[v.team]}"><div class="mh"><span class="dot"></span><b>${TEAMS[v.team]}</b><span class="stt ${v.state === 'working' || v.state === 'queued' ? 'on' : ''}">${stt}</span></div>
     <div class="mt">${esc(line)}</div><div class="q"><i class="${v.lowQuota ? 'low' : ''}" style="width:${lim ? Math.min(100, (used / lim) * 100) : 0}%"></i></div>
     <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
   }).join('');
-  $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline');
+  $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && v.a.kind !== 'gpt');
   // 今日完成
   const t0 = today0().getTime();
   const done = [...S.tasks.values()].filter((t) => t.status === 'done' && t.finished_at && new Date(t.finished_at).getTime() >= t0);
@@ -116,7 +116,7 @@ function render() {
     return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
   // 紀錄
-  const rows = [...S.tasks.values()].filter((t) => lf === 'all' || t.owner === me.id)
+  const rows = [...S.tasks.values()].filter((t) => lf === 'all' || mineT(t))
     .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);
   $('log').innerHTML = rows.length ? rows.map((t) => {
     const a = S.agents.get(t.agent_id), team = KINDS.indexOf(a?.kind), prof = S.profiles.get(t.owner);
@@ -124,32 +124,35 @@ function render() {
     const sub = t.status === 'running' ? `執行中・已 ${span(Date.now() - new Date(t.started_at).getTime())}`
       : t.status === 'done' ? `完成・用時 ${span(new Date(t.finished_at) - new Date(t.started_at))}`
       : t.status === 'queued' ? '排隊中' : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
-    return `<li class="${t.status === 'running' ? 'run' : ''} ${t.owner === me.id ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
-    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span></div>
+    return `<li class="${t.status === 'running' ? 'run' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
+    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span>${t.created_by && t.created_by !== t.owner ? `<small class="by">${esc(t.created_by === me.id ? '你' : S.profiles.get(t.created_by)?.display_name || '同事')} 派的</small>` : ''}</div>
     <div class="lx">${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
   $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
 }
 
 /* ---------- 派工 ---------- */
+const mineT = (t) => t.owner === me.id || t.created_by === me.id;
 function openNew(agentId) {
-  const mine = agentView().filter((v) => v.mine).sort((x, y) => x.team - y.team);
-  $('pickAgent').innerHTML = '<legend>交給誰</legend>' + mine.map((v, i) => `<label class="opt" style="--c:${TC[v.team]}"><input type="radio" name="ag" value="${v.id}" ${(agentId ? v.id === agentId : i === 0) ? 'checked' : ''}>${TEAMS[v.team]}<small>${{ working: '忙碌中', queued: '有排隊', idle: '待命', offline: '離線' }[v.state]}</small></label>`).join('');
+  const opts = agentView().filter((v) => v.a.kind !== 'gpt' && (v.mine || S.profiles.get(v.a.owner)?.open_dispatch))
+    .sort((x, y) => (y.mine - x.mine) || x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
+  $('pickAgent').innerHTML = '<legend>交給誰</legend>' + opts.map((v, i) => `<label class="opt" style="--c:${TC[v.team]}"><input type="radio" name="ag" value="${v.id}" ${(agentId ? v.id === agentId : i === 0) ? 'checked' : ''}>${TEAMS[v.team]}<span class="own">${v.mine ? '我的' : esc(v.ownerName) + ' 的'}</span><small>${{ working: '忙碌中', queued: '有排隊', idle: '待命', offline: '還沒連結' }[v.state]}</small></label>`).join('');
   $('nTitle').value = ''; $('nPrompt').value = ''; $('nWarn').hidden = true;
-  const upd = () => { const id = document.querySelector('input[name=ag]:checked')?.value; const v = mine.find((x) => x.id === id);
-    $('nWarn').hidden = !v || v.state !== 'offline'; $('nWarn').textContent = '這個 AI 目前離線：工作會先排隊，等你電腦上的執行程式開起來才會開始。'; };
+  const upd = () => { const id = document.querySelector('input[name=ag]:checked')?.value; const v = opts.find((x) => x.id === id);
+    $('nWarn').hidden = !v || v.state !== 'offline'; $('nWarn').textContent = '這個 AI 還沒上線：工作會先排隊，等它連結好才會開始。'; };
   $('pickAgent').onchange = upd; upd();
   $('dNew').showModal(); $('nTitle').focus();
 }
 $('fNew').onsubmit = async (e) => {
   e.preventDefault();
   const agent_id = document.querySelector('input[name=ag]:checked')?.value, title = $('nTitle').value.trim();
-  if (!agent_id || !title) return;
+  const ag = S.agents.get(agent_id);
+  if (!agent_id || !title || !ag) return;
   $('nGo').disabled = true;
-  const { data: t, error } = await sb.from('tasks').insert({ agent_id, owner: me.id, title }).select().single();
-  if (!error) await sb.from('task_details').insert({ task_id: t.id, owner: me.id, prompt: $('nPrompt').value.trim() || title });
+  const { data: t, error } = await sb.from('tasks').insert({ agent_id, owner: ag.owner, created_by: me.id, title }).select().single();
+  if (!error) await sb.from('task_details').insert({ task_id: t.id, owner: ag.owner, dispatcher: me.id, prompt: $('nPrompt').value.trim() || title });
   $('nGo').disabled = false;
-  if (error) { $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + error.message; return; }
+  if (error) { $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message); return; }
   S.tasks.set(t.id, t); render(); $('dNew').close();
 };
 $('nCancel').onclick = () => $('dNew').close();
@@ -157,7 +160,7 @@ $('nCancel').onclick = () => $('dNew').close();
 /* ---------- 任務詳情 ---------- */
 let openTask = null;
 async function showTask(id) {
-  const t = S.tasks.get(id); if (!t || t.owner !== me.id) return;
+  const t = S.tasks.get(id); if (!t || !mineT(t)) return;
   openTask = id;
   $('tTitle').textContent = t.title;
   $('tMeta').textContent = `${STATUS[t.status]}・建立 ${hm(t.created_at)}${t.started_at ? '・開始 ' + hm(t.started_at) : ''}${t.finished_at ? '・結束 ' + hm(t.finished_at) : ''}${t.cost_usd != null ? '・花費約 US$' + Number(t.cost_usd).toFixed(3) : ''}${t.note ? '・' + t.note : ''}`;
@@ -181,7 +184,7 @@ $('mine').addEventListener('change', async (e) => {
   const v = Math.max(0, Math.min(500, Math.round(+e.target.value || 0)));
   await sb.from('agents').update({ daily_limit: v }).eq('id', id);
 });
-$('log').addEventListener('click', (e) => { const li = e.target.closest('li.me'); if (li) showTask(+li.dataset.task); });
+$('log').addEventListener('click', (e) => { const li = e.target.closest('li.me'); if (li) showTask(isNaN(+li.dataset.task) ? li.dataset.task : +li.dataset.task); });
 document.querySelectorAll('#lf button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#lf button').forEach((x) => x.setAttribute('aria-pressed', x === b)); lf = b.dataset.v; render(); }));
 const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach((bt) => (bt.onclick = () => {
   document.querySelectorAll(`#${id} button`).forEach((x) => x.setAttribute('aria-pressed', x === bt)); fn(bt.dataset.v);
@@ -201,6 +204,58 @@ $('fFam').onsubmit = async (e) => {
   if (error) { $('famMsg').textContent = '儲存失敗：' + error.message + (error.message.includes('check') ? '（資料庫需要先更新，請把 README 裡「升級：角色族群」那段 SQL 執行一次）' : ''); return; }
   const p = S.profiles.get(me.id); if (p) p.accessory = accessory; render(); $('dFam').close();
 };
+/* ---------- 連結我的 AI ---------- */
+const LK = ['claude', 'codex', 'gemini'];
+const LK_NOTE = { claude: '用 Claude 訂閱帳號登入', codex: '用 ChatGPT 帳號登入', gemini: '用 Google 帳號登入' };
+let lkReq = null, lkTimer = null;
+function lkRender() {
+  $('lkList').innerHTML = LK.map((k) => {
+    const a = [...S.agents.values()].find((x) => x.owner === me.id && x.kind === k), i = KINDS.indexOf(k);
+    const on = a && online(a);
+    return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
+      <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
+  }).join('') + `<div class="lk" style="--c:${TC[KINDS.indexOf('gpt')]}"><span class="dot"></span><b>GPT</b><small>需要 API 金鑰，目前不使用</small></div>`;
+  $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
+}
+function lkShow(r) {
+  const k = r.kind, done = ['done', 'failed', 'cancelled'].includes(r.status);
+  $('lkFlow').hidden = false;
+  $('lkTitle').textContent = `${TEAMS[KINDS.indexOf(k)]}：${r.action === 'unlink' ? '解除連結' : '登入'}`;
+  $('lkMsg').textContent = { pending: '等代跑電腦回應中…（代跑電腦要開著）', working: r.message || '處理中…', need_code: r.message, done: '✅ ' + (r.message || '完成'), failed: '❌ ' + (r.message || '失敗'), cancelled: '已取消' }[r.status] || '';
+  $('lkUrlRow').hidden = !r.url || done; if (r.url) $('lkUrl').href = r.url;
+  $('lkCodeRow').hidden = !r.user_code || done; $('lkCode').textContent = r.user_code || '';
+  $('lkPaste').hidden = r.status !== 'need_code';
+  if (done) { clearInterval(lkTimer); lkTimer = null; lkReq = null; setTimeout(async () => { await load(); render(); lkRender(); }, 800); }
+}
+async function lkPoll() {
+  if (!lkReq) return;
+  const { data } = await sb.from('link_requests').select('*').eq('id', lkReq).maybeSingle();
+  if (data) lkShow(data);
+}
+$('bLink').onclick = () => { $('lkErr').textContent = ''; if (!lkReq) $('lkFlow').hidden = true; lkRender(); $('dLink').showModal(); };
+$('lkList').addEventListener('click', async (e) => {
+  const k = e.target.dataset?.lk, action = e.target.dataset?.act; if (!k) return;
+  if (action === 'unlink' && !confirm(`確定要解除 ${TEAMS[KINDS.indexOf(k)]} 的連結？`)) return;
+  if (lkReq) await sb.from('link_requests').update({ status: 'cancelled' }).eq('id', lkReq).in('status', ['pending', 'working', 'need_code']);
+  $('lkErr').textContent = '';
+  const { data, error } = await sb.from('link_requests').insert({ kind: k, action }).select().single();
+  if (error) { $('lkErr').textContent = '送出失敗：' + error.message + (error.message.includes('link_requests') ? '（資料庫需要先更新）' : ''); return; }
+  lkReq = data.id; lkShow(data); $('lkIn').value = '';
+  clearInterval(lkTimer); lkTimer = setInterval(lkPoll, 2000);
+});
+$('lkPaste').onsubmit = async (e) => {
+  e.preventDefault(); if (!lkReq) return;
+  const code = $('lkIn').value.trim(); if (!code) return;
+  await sb.from('link_requests').update({ code_input: code, updated_at: new Date().toISOString() }).eq('id', lkReq);
+  $('lkPaste').hidden = true; $('lkMsg').textContent = '已送出代碼，確認中…';
+};
+$('lkOpen').onchange = async (e) => {
+  const v = e.target.checked;
+  const { error } = await sb.from('profiles').update({ open_dispatch: v }).eq('id', me.id);
+  if (error) { e.target.checked = !v; $('lkErr').textContent = '儲存失敗：' + error.message; return; }
+  const p = S.profiles.get(me.id); if (p) p.open_dispatch = v;
+};
+$('lkClose').onclick = () => $('dLink').close();
 $('bPw').onclick = () => { $('pw1').value = ''; $('pw2').value = ''; $('pwMsg').textContent = ''; $('dPw').showModal(); };
 $('pwCancel').onclick = () => $('dPw').close();
 $('fPw').onsubmit = async (e) => {

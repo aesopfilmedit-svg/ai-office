@@ -26,11 +26,11 @@
     <div class="ctl">
       <div class="seg" id="sPal"><button data-v="studio" aria-pressed="true">溫暖書房</button><button data-v="nordic" aria-pressed="false">日系明亮</button></div>
       <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
-      <div class="act"><button class="pri" id="bNew">派工</button><button id="bFam">換角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
+      <div class="act"><button class="pri" id="bNew">派工</button><button id="bLink">連結我的 AI</button><button id="bFam">換角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
     </div>
   </section>
   <aside>
-    <section><h2>我的 AI<small id="st"></small></h2><div id="mine"></div><p id="runnerHint" class="hint" hidden>你電腦上的執行程式沒有開著，派的工作會先排隊，等它上線才開始。</p></section>
+    <section><h2>我的 AI<small id="st"></small></h2><div id="mine"></div><p id="runnerHint" class="hint" hidden>你的 AI 還沒上線：按上面「連結我的 AI」登入你的帳號。派的工作會先排隊，連好就會開始。</p></section>
     <section><h2>今日完成</h2><div id="chart"></div></section>
     <section class="logs"><h2>工作紀錄<span id="lf"><button data-v="all" aria-pressed="true">全部</button><button data-v="mine" aria-pressed="false">只看我的</button></span></h2><ul id="log"></ul></section>
     <section><div id="legend"></div></section>
@@ -40,10 +40,10 @@
 <!-- 派工 -->
 <dialog id="dNew">
   <form id="fNew" method="dialog">
-    <h2>派工給我的 AI</h2>
+    <h2>派工</h2>
     <fieldset id="pickAgent"><legend>交給誰</legend></fieldset>
     <label>標題（大家都看得到）<input id="nTitle" maxlength="80" required placeholder="例如：整理本週會議紀錄"></label>
-    <label>詳細內容（只有你看得到）<textarea id="nPrompt" rows="6" maxlength="20000" placeholder="寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。"></textarea></label>
+    <label>詳細內容（只有你和 AI 的主人看得到）<textarea id="nPrompt" rows="6" maxlength="20000" placeholder="寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。"></textarea></label>
     <p id="nWarn" class="hint" hidden></p>
     <div class="row"><button type="button" id="nCancel">取消</button><button class="pri" id="nGo">送出</button></div>
   </form>
@@ -70,6 +70,25 @@
     <p id="pwMsg" class="hint"></p>
     <div class="row"><button type="button" id="pwCancel">取消</button><button class="pri" id="pwGo">儲存</button></div>
   </form>
+</dialog>
+
+<!-- 連結我的 AI -->
+<dialog id="dLink">
+  <div class="dt">
+    <h2>連結我的 AI</h2>
+    <p class="hint" style="margin:0">用你自己的帳號登入，AI 就會在辦公室上班。登入資料只存在代跑電腦上、各人分開放，別人用不到你的帳號。</p>
+    <div id="lkList"></div>
+    <div id="lkFlow" hidden>
+      <h3 id="lkTitle"></h3>
+      <p id="lkMsg" class="hint"></p>
+      <p id="lkUrlRow" hidden><a id="lkUrl" target="_blank" rel="noopener noreferrer" class="lkbtn">① 打開登入頁面</a></p>
+      <p id="lkCodeRow" hidden>在登入頁面輸入這組代碼：<b id="lkCode" class="lkcode"></b></p>
+      <form id="lkPaste" hidden><label>② 把登入頁面最後顯示的代碼貼在這裡<input id="lkIn" autocomplete="off" required></label><div class="row"><button class="pri">送出代碼</button></div></form>
+    </div>
+    <label class="tog"><input type="checkbox" id="lkOpen"> 開放給別人派工<small>打開後，同事可以派工作給你的 AI（用你的帳號額度）。</small></label>
+    <p id="lkErr" class="err"></p>
+    <div class="row"><button type="button" class="pri" id="lkClose">關閉</button></div>
+  </div>
 </dialog>
 
 <script type="module" src="/src/main.js"></script>

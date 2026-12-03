@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, makeClient, KINDS, KIND_NAME, startOfToday, log } from './common.js';
+import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.js';
 import { EXECUTORS, checkInstalled } from './executors.js';
+import { envFor } from './accounts.js';
+import { handleLink } from './link.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -13,25 +15,57 @@ if (!user) {
 }
 log(`已登入：${user.email}`);
 
-// ---------- 準備我的 AI ----------
-const { data: agents, error: agErr } = await sb.from('agents').select('*').eq('owner', user.id);
-if (agErr) { console.error('讀取 AI 帳號失敗：', agErr.message); process.exit(1); }
-if (!agents.length) { console.error('你還沒有在網頁上建立 AI 帳號。請先打開網頁登入一次。'); process.exit(1); }
+// 代跑主機（管理員）會替所有成員跑 AI；一般成員只跑自己的。
+const { data: isAdmin } = await sb.rpc('is_admin');
+const HOST = isAdmin === true;
+log(HOST ? '👑 代跑主機模式：這台電腦會替所有成員跑他們連結好的 AI。' : '一般模式：只跑你自己的 AI。');
 
-const ready = new Map(); // agent_id -> { agent, kind, cfg, dir }
-for (const a of agents) {
-  const acfg = cfg.agents[a.kind] || {};
-  let ok = acfg.enabled !== false && (await checkInstalled(a.kind, acfg));
-  const dir = path.join(cfg.workspaceRoot, a.kind);
-  if (ok) { fs.mkdirSync(dir, { recursive: true }); ready.set(a.id, { agent: a, kind: a.kind, cfg: acfg, dir }); }
-  await sb.from('agents').update({ runner_ready: ok, last_seen: new Date().toISOString() }).eq('id', a.id);
-  log(`${KIND_NAME[a.kind].padEnd(7)} ${ok ? '可以使用，工作資料夾：' + dir : '未啟用或找不到指令，略過'}`);
+// ---------- 準備 AI ----------
+const installed = {};
+for (const k of ['claude', 'codex', 'gemini', 'gpt']) {
+  const acfg = cfg.agents[k] || {};
+  installed[k] = acfg.enabled !== false && (await checkInstalled(k, acfg));
+  log(`${KIND_NAME[k].padEnd(7)} ${installed[k] ? '已安裝' : '未安裝或未啟用'}`);
 }
-if (!ready.size) console.warn('目前沒有任何 AI 可以使用，請檢查 config.json 和各工具是否已安裝登入。');
+
+const ready = new Map(); // agent_id -> { agent, kind, cfg, dir, env }
+const names = new Map(); // owner -> 顯示名稱
+
+let first = true;
+async function refreshAgents() {
+  let q = sb.from('agents').select('*');
+  if (!HOST) q = q.eq('owner', user.id);
+  const { data: agents, error } = await q;
+  if (error) { log('讀取 AI 帳號失敗：', error.message); return; }
+  const { data: profs } = await sb.from('profiles').select('id,display_name');
+  for (const p of profs || []) names.set(p.id, p.display_name || p.id.slice(0, 8));
+  const now = new Date().toISOString();
+  for (const a of agents) {
+    const acfg = cfg.agents[a.kind] || {};
+    const mine = a.owner === user.id;
+    const env = installed[a.kind] ? (a.kind === 'gpt' ? (mine ? {} : null) : envFor(a.owner, a.kind, mine)) : null;
+    const ok = env !== null;
+    const was = ready.get(a.id);
+    if (ok) {
+      const dir = mine ? path.join(cfg.workspaceRoot, a.kind) : path.join(cfg.workspaceRoot, 'members', a.owner.slice(0, 8), a.kind);
+      fs.mkdirSync(dir, { recursive: true });
+      ready.set(a.id, { agent: a, kind: a.kind, cfg: acfg, dir, env });
+    } else ready.delete(a.id);
+    const changed = first || Boolean(was) !== ok;
+    if (a.runner_ready !== ok || changed) await sb.from('agents').update({ runner_ready: ok, last_seen: now }).eq('id', a.id);
+    if (changed) log(`${ok ? '✅' : '⏸'} ${names.get(a.owner) || ''} 的 ${KIND_NAME[a.kind]}${ok ? ' 可以使用' : ' 尚未連結'}`);
+  }
+  first = false;
+}
+await refreshAgents();
+if (!ready.size) console.warn('目前沒有任何 AI 可以使用。請確認 AI 工具已安裝、已登入。');
 
 // 上次異常結束時留下的「執行中」任務標成失敗
-await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: '執行程式重新啟動，任務中斷' })
-  .eq('owner', user.id).eq('status', 'running');
+{
+  const ids = [...ready.keys()];
+  if (ids.length) await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: '執行程式重新啟動，任務中斷' })
+    .in('agent_id', ids).eq('status', 'running');
+}
 
 // ---------- 心跳 ----------
 const beat = async () => {
@@ -54,11 +88,12 @@ async function runTask(task, slot) {
   busy.set(task.agent_id, { taskId: task.id, abort });
   const timer = setTimeout(() => abort.abort(), cfg.timeoutMinutes * 60_000);
   let status = 'failed', note = null, result = '', cost = null;
+  const who = names.get(task.owner) || '';
   try {
     const { data: det } = await sb.from('task_details').select('prompt').eq('task_id', task.id).maybeSingle();
     const prompt = det?.prompt?.trim() || task.title;
-    log(`▶ ${KIND_NAME[slot.kind]} 開始：${task.title}`);
-    const r = await EXECUTORS[slot.kind](prompt, slot.cfg, { cwd: slot.dir, signal: abort.signal });
+    log(`▶ ${who} 的 ${KIND_NAME[slot.kind]} 開始：${task.title}`);
+    const r = await EXECUTORS[slot.kind](prompt, slot.cfg, { cwd: slot.dir, signal: abort.signal, env: slot.env });
     result = r.result || '';
     cost = r.cost ?? null;
     if (abort.signal.aborted) { status = 'failed'; note = '超過時間上限或已停止'; }
@@ -69,13 +104,12 @@ async function runTask(task, slot) {
     clearTimeout(timer);
     busy.delete(task.agent_id);
   }
-  // 若使用者在網頁上按了停止，就保留「已取消」狀態
   const { data: cur } = await sb.from('tasks').select('status').eq('id', task.id).single();
   if (cur?.status !== 'cancelled') {
     await sb.from('tasks').update({ status, note, cost_usd: cost, finished_at: new Date().toISOString() }).eq('id', task.id);
   }
   await sb.from('task_details').update({ result: result.slice(0, 20000) }).eq('task_id', task.id);
-  log(`${status === 'done' ? '✔' : '✖'} ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
+  log(`${status === 'done' ? '✔' : '✖'} ${who} 的 ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
   tick();
 }
 
@@ -87,17 +121,17 @@ async function tick() {
     const free = [...ready.keys()].filter((id) => !busy.has(id));
     if (!free.length) return;
     const { data: queued } = await sb.from('tasks').select('*')
-      .eq('owner', user.id).eq('status', 'queued').in('agent_id', free).order('created_at').limit(20);
+      .eq('status', 'queued').in('agent_id', free).order('created_at').limit(50);
     const seen = new Set();
     for (const t of queued || []) {
       if (seen.has(t.agent_id) || busy.has(t.agent_id)) continue;
-      seen.add(t.agent_id);
       const slot = ready.get(t.agent_id);
+      if (!slot || slot.agent.owner !== t.owner) continue; // 任務一定要給座位主人的帳號跑
+      seen.add(t.agent_id);
       if ((await usedToday(t.agent_id)) >= slot.agent.daily_limit) {
         await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: `已達今日上限 ${slot.agent.daily_limit} 件` }).eq('id', t.id);
         continue;
       }
-      // 搶下這個任務（只有還在排隊中才會成功）
       const { data: claimed } = await sb.from('tasks').update({ status: 'running', started_at: new Date().toISOString() })
         .eq('id', t.id).eq('status', 'queued').select().maybeSingle();
       if (claimed) runTask(claimed, slot);
@@ -110,9 +144,23 @@ async function tick() {
   }
 }
 
+// ---------- 連結 AI 帳號（只有代跑主機處理）----------
+async function checkLinks() {
+  if (!HOST) return;
+  const { data } = await sb.from('link_requests').select('*').eq('status', 'pending').order('created_at').limit(10);
+  for (const r of data || []) {
+    if (r.kind !== 'gpt' && !installed[r.kind] && r.action === 'link') {
+      await sb.from('link_requests').update({ status: 'failed', message: `代跑電腦還沒安裝 ${KIND_NAME[r.kind]}。`, updated_at: new Date().toISOString() }).eq('id', r.id);
+      continue;
+    }
+    handleLink(sb, r, cfg, () => refreshAgents().then(tick));
+  }
+}
+
 // ---------- 即時通知 + 定時檢查 ----------
-sb.channel('my-tasks')
-  .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', filter: `owner=eq.${user.id}` }, (p) => {
+const ownerFilter = HOST ? {} : { filter: `owner=eq.${user.id}` };
+let ch = sb.channel('runner')
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks', ...ownerFilter }, (p) => {
     const row = p.new;
     if (row?.status === 'queued') tick();
     if (row?.status === 'cancelled') {
@@ -120,20 +168,26 @@ sb.channel('my-tasks')
       if (b && b.taskId === row.id) { log('■ 已停止：', row.title); b.abort.abort(); }
     }
   })
-  .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'agents', filter: `owner=eq.${user.id}` }, (p) => {
-    const s = ready.get(p.new.id);
+  .on('postgres_changes', { event: '*', schema: 'public', table: 'agents', ...ownerFilter }, (p) => {
+    const s = p.new && ready.get(p.new.id);
     if (s) s.agent.daily_limit = p.new.daily_limit;
-  })
-  .subscribe((st) => { if (st === 'SUBSCRIBED') log('已連上辦公室，等待派工中…（按 Ctrl+C 結束）'); });
-const pollTimer = setInterval(tick, 15_000);
+    if (p.eventType === 'INSERT') refreshAgents().then(tick);
+  });
+if (HOST) ch = ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'link_requests' }, () => checkLinks());
+ch.subscribe((st) => { if (st === 'SUBSCRIBED') log('已連上辦公室，等待派工中…（按 Ctrl+C 結束）'); });
+
+const pollTimer = setInterval(() => { tick(); checkLinks(); }, 15_000);
+const refreshTimer = setInterval(() => refreshAgents(), 5 * 60_000);
 tick();
+checkLinks();
 
 // ---------- 結束 ----------
 async function shutdown() {
   log('正在結束…');
-  clearInterval(beatTimer); clearInterval(pollTimer);
+  clearInterval(beatTimer); clearInterval(pollTimer); clearInterval(refreshTimer);
   for (const b of busy.values()) b.abort.abort();
-  await sb.from('agents').update({ runner_ready: false }).in('id', [...ready.keys()]);
+  const ids = [...ready.keys()];
+  if (ids.length) await sb.from('agents').update({ runner_ready: false }).in('id', ids);
   process.exit(0);
 }
 process.on('SIGINT', shutdown);
