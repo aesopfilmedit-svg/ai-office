@@ -100,12 +100,12 @@ function render() {
   $('mine').innerHTML = mine.map((v) => {
     const used = usedToday(v.id), lim = v.a.daily_limit;
     const stt = { working: '工作中', queued: '排隊中', idle: '待命', offline: '離線' }[v.state];
-    const line = v.task ? v.task.title : v.state === 'offline' ? (v.a.kind === 'gpt' ? 'GPT 需要 API，目前不使用' : '還沒連結：按「連結我的 AI」') : '在休息區閒晃';
+    const line = v.task ? v.task.title : v.state === 'offline' ? (OFF[v.a.kind] || '還沒連結：按「連結我的 AI」') : '在休息區閒晃';
     return `<div class="mc" style="--c:${TC[v.team]}"><div class="mh"><span class="dot"></span><b>${TEAMS[v.team]}</b><span class="stt ${v.state === 'working' || v.state === 'queued' ? 'on' : ''}">${stt}</span></div>
     <div class="mt">${esc(line)}</div><div class="q"><i class="${v.lowQuota ? 'low' : ''}" style="width:${lim ? Math.min(100, (used / lim) * 100) : 0}%"></i></div>
     <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
   }).join('');
-  $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && v.a.kind !== 'gpt');
+  $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && !OFF[v.a.kind]);
   // 今日完成
   const t0 = today0().getTime();
   const done = [...S.tasks.values()].filter((t) => t.status === 'done' && t.finished_at && new Date(t.finished_at).getTime() >= t0);
@@ -134,7 +134,7 @@ function render() {
 /* ---------- 派工 ---------- */
 const mineT = (t) => t.owner === me.id || t.created_by === me.id;
 function openNew(agentId) {
-  const opts = agentView().filter((v) => v.a.kind !== 'gpt' && (v.mine || S.profiles.get(v.a.owner)?.open_dispatch))
+  const opts = agentView().filter((v) => (!OFF[v.a.kind] || v.state !== 'offline') && (v.mine || S.profiles.get(v.a.owner)?.open_dispatch))
     .sort((x, y) => (y.mine - x.mine) || x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
   $('pickAgent').innerHTML = '<legend>交給誰</legend>' + opts.map((v, i) => `<label class="opt" style="--c:${TC[v.team]}"><input type="radio" name="ag" value="${v.id}" ${(agentId ? v.id === agentId : i === 0) ? 'checked' : ''}>${TEAMS[v.team]}<span class="own">${v.mine ? '我的' : esc(v.ownerName) + ' 的'}</span><small>${{ working: '忙碌中', queued: '有排隊', idle: '待命', offline: '還沒連結' }[v.state]}</small></label>`).join('');
   $('nTitle').value = ''; $('nPrompt').value = ''; $('nWarn').hidden = true;
@@ -205,7 +205,8 @@ $('fFam').onsubmit = async (e) => {
   const p = S.profiles.get(me.id); if (p) p.accessory = accessory; render(); $('dFam').close();
 };
 /* ---------- 連結我的 AI ---------- */
-const LK = ['claude', 'codex', 'gemini'];
+const LK = ['claude', 'codex'];
+const OFF = { gpt: '需要 API 金鑰，目前不使用', gemini: 'Google 已停止個人帳號登入，目前不使用' };
 const LK_NOTE = { claude: '用 Claude 訂閱帳號登入', codex: '用 ChatGPT 帳號登入', gemini: '用 Google 帳號登入' };
 let lkReq = null, lkTimer = null;
 function lkRender() {
@@ -214,7 +215,7 @@ function lkRender() {
     const on = a && online(a);
     return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
-  }).join('') + `<div class="lk" style="--c:${TC[KINDS.indexOf('gpt')]}"><span class="dot"></span><b>GPT</b><small>需要 API 金鑰，目前不使用</small></div>`;
+  }).join('') + Object.entries(OFF).map(([k, t]) => `<div class="lk" style="--c:${TC[KINDS.indexOf(k)]}"><span class="dot"></span><b>${TEAMS[KINDS.indexOf(k)]}</b><small>${t.split('，')[0]}，目前不使用</small></div>`).join('');
   $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
 }
 function lkShow(r) {
