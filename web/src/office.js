@@ -10,7 +10,7 @@ import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 export const TEAMS=['Claude','Gemini','GPT','Codex'],KINDS=['claude','gemini','gpt','codex'],TC=['#e8875b','#5b8def','#2fbf8f','#a07cff'];
 import {FAMILIES,makeChar} from './chars.js';
 export {FAMILIES};
-export const FICON=['🤖','🐱','🧑‍🚀','🐻','🟢','🐧','🍄','🐤'];
+export const FICON=['🤖','🐱','🐶','🐻','🟢','🐧','🍄','🐰'];
 
 export function createOffice(host,ov){
 const RW=36,RD=24,WH=3.4,CX=RW/2,CZ=RD/2;
@@ -347,7 +347,7 @@ function step(dt){now+=dt;
 function animBots(t){
  for(const s of seats)s.screen.material=M.screenOff;
  for(const b of list()){const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
- if(b.float)y+=.08+Math.sin(t*2.4+b.seat.x)*.05;else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
+ if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
  const ph=t*10+b.seat.x,sw=walk?Math.sin(ph)*.6:0,talking=b.msg!=null;
  if(typing){b.arms.forEach((a,i)=>a.rotation.x=-1.2+Math.sin(t*22+i*1.7)*.18);b.head.rotation.x=.12+Math.sin(t*2)*.03}
