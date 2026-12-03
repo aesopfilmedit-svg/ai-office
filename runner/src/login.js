@@ -9,9 +9,9 @@ const rl = readline.createInterface({ input: process.stdin, output: process.stdo
 let muted = false;
 rl._writeToOutput = (s) => { if (!muted) process.stdout.write(s); else if (s !== '\r\n' && s !== '\n') process.stdout.write('*'); };
 const ask = (q, hide = false) => new Promise((resolve) => {
-  process.stdout.write(q);
-  muted = hide;
-  rl.question('', (a) => { muted = false; if (hide) process.stdout.write('\n'); resolve(a.trim()); });
+  muted = false;
+  rl.question(q, (a) => { muted = false; if (hide) process.stdout.write('\n'); resolve(a.trim()); });
+  muted = hide; // 提示字顯示完之後才開始把輸入變成 *
 });
 
 const email = await ask('登入用的 email：');
