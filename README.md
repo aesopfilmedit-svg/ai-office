@@ -7,7 +7,7 @@
 ```
 瀏覽器（大家看到的辦公室）  ──  Supabase（登入、資料庫、即時同步）  ──  每個人電腦上的執行程式
         web/                         supabase/schema.sql                       runner/
-   放在 Cloudflare Pages                    免費方案                     用自己的 AI 帳號真的去做事
+   放在 Cloudflare                    免費方案                     用自己的 AI 帳號真的去做事
 ```
 
 * **網頁（`web/`）**：3D 辦公室、派工、工作紀錄。只放顯示用的東西，不放任何 AI 金鑰。
@@ -43,17 +43,18 @@
 
 > Supabase 後台的選單名稱偶爾會調整，如果找不到，搜尋上面粗體的關鍵字即可。
 
-### 2. 把網頁放上 Cloudflare Pages（免費）
+### 2. 把網頁放上 Cloudflare（免費）
 
-1. 到 [Cloudflare](https://dash.cloudflare.com) 註冊 → **Workers & Pages** → 建立 → **Pages** → 連結 GitHub，選 `ai-office` 這個 repo。
-2. 建置設定：
-   * Root directory：`web`
+1. 到 [Cloudflare](https://dash.cloudflare.com) 註冊 → 左邊 **Compute → Workers & Pages** → **Create application** → **From Git repository** → 連結 GitHub，選 `ai-office`。
+2. 設定：
+   * Project name：`ai-office`
+   * Root directory（路徑）：`web`
    * Build command：`npm run build`
-   * Build output directory：`dist`
-3. 環境變數加兩個：
+   * Deploy command：`npx wrangler deploy`
+3. 在 **Advanced settings → Build variables** 加兩個（一定要在部署前加）：
    * `VITE_SUPABASE_URL` = 剛才的 Project URL
-   * `VITE_SUPABASE_ANON_KEY` = 剛才的 anon public key
-4. 部署完成後會拿到一個網址（像 `ai-office-xxx.pages.dev`）。
+   * `VITE_SUPABASE_ANON_KEY` = 剛才的 anon public／Publishable key
+4. 部署完成後會拿到一個網址（像 `ai-office.xxx.workers.dev`）。
 5. 回到 Supabase **Authentication → URL Configuration**，把 **Site URL** 設成這個網址，並把它加進 **Redirect URLs**。
 6. 打開網址，用 email 登入，選名字和配件，就能看到辦公室了。
 
