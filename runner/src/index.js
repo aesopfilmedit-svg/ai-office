@@ -4,6 +4,7 @@ import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.j
 import { EXECUTORS, checkInstalled } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
+import { startActivity } from './activity.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -66,8 +67,11 @@ if (!ready.size) console.warn('目前沒有任何 AI 可以使用。請確認 AI
 // 上次異常結束時留下的「執行中」任務標成失敗
 {
   const ids = [...ready.keys()];
-  if (ids.length) await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: '執行程式重新啟動，任務中斷' })
-    .in('agent_id', ids).eq('status', 'running');
+  if (ids.length) {
+    await sb.from('tasks').update({ status: 'done', finished_at: new Date().toISOString() }).in('agent_id', ids).eq('status', 'running').eq('note', '直接使用');
+    await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: '執行程式重新啟動，任務中斷' })
+      .in('agent_id', ids).eq('status', 'running');
+  }
 }
 
 // ---------- 心跳 ----------
@@ -82,7 +86,8 @@ const busy = new Map(); // agent_id -> { taskId, abort }
 
 async function usedToday(agentId) {
   const { count } = await sb.from('tasks').select('id', { count: 'exact', head: true })
-    .eq('agent_id', agentId).in('status', ['running', 'done', 'failed']).gte('started_at', startOfToday().toISOString());
+    .eq('agent_id', agentId).in('status', ['running', 'done', 'failed']).gte('started_at', startOfToday().toISOString())
+    .or('note.is.null,note.neq.直接使用');
   return count || 0;
 }
 
@@ -184,11 +189,20 @@ const refreshTimer = setInterval(() => refreshAgents(), 5 * 60_000);
 tick();
 checkLinks();
 
+// ---------- 平常直接使用 Claude / Codex 也顯示 ----------
+const activity = startActivity({
+  sb, user,
+  agentFor: (kind) => [...ready.values()].find((x) => x.agent.owner === user.id && x.kind === kind)?.agent
+    || null,
+  isBusy: (id) => busy.has(id),
+});
+
 // ---------- 結束 ----------
 async function shutdown() {
   log('正在結束…');
   clearInterval(beatTimer); clearInterval(pollTimer); clearInterval(refreshTimer);
   for (const b of busy.values()) b.abort.abort();
+  await activity.stop().catch(() => {});
   const ids = [...ready.keys()];
   if (ids.length) await sb.from('agents').update({ runner_ready: false }).in('id', ids);
   process.exit(0);

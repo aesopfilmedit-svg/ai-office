@@ -11,7 +11,7 @@ function run(command, args, { cwd, signal, env }) {
     let out = '', err = '';
     let child;
     try {
-      child = spawn(command, args, { cwd, env: { ...process.env, ...(env || {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(command, args, { cwd, env: { ...process.env, ...(env || {}), AI_OFFICE_RUNNER: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (e) {
       resolve({ code: -1, out, err: String(e?.message || e) });
       return;

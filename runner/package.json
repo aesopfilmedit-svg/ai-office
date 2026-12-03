@@ -4,11 +4,14 @@
   "version": "0.1.0",
   "description": "AI 工作室的本機執行程式：只執行你自己派的工作",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "login": "node src/login.js",
     "start": "node src/index.js",
-    "check": "node src/check.js"
+    "check": "node src/check.js",
+    "hooks": "node src/install-hooks.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.100.0",

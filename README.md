@@ -116,3 +116,7 @@ alter table public.profiles add constraint profiles_accessory_check check (acces
 2. 代跑主機的電腦：安裝 Claude Code、Codex、Gemini 三個工具，`cd runner && npm run login`，再 `npm start` 並保持開著。
 3. 每位同事：打開網頁按「連結我的 AI」，各自用自己的帳號登入。登入資料存在代跑電腦的 `~/.ai-office/members/<成員>/`，彼此分開。
 4. 想讓同事派工給你的 AI：在同一個視窗打開「開放給別人派工」。
+
+## 平常直接用 Claude Code / Codex 也讓小人上班
+
+代跑電腦上執行一次 `cd runner && npm run hooks`。之後只要執行程式開著，你直接使用 Claude Code 或 Codex 時，辦公室會記一筆「直接使用」，小人也會走去座位。Codex 第一次會請你在 `/hooks` 確認。
