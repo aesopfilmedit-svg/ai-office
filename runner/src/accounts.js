@@ -28,6 +28,7 @@ const exists = (f) => { try { return fs.statSync(f).size > 0; } catch { return f
 
 export function isLinked(uid, kind) {
   const p = paths(uid);
+  if (kind === 'gpt') kind = 'codex'; // GPT 和 Codex 共用 ChatGPT 登入
   if (kind === 'claude') return exists(p.claudeToken);
   if (kind === 'codex') return exists(path.join(p.codexHome, 'auth.json'));
   if (kind === 'gemini') return exists(path.join(p.geminiHome, '.gemini', 'oauth_creds.json'));
@@ -44,7 +45,7 @@ export function envFor(uid, kind, isHostOwner) {
       fs.mkdirSync(p.claudeDir, { recursive: true, mode: 0o700 });
       return { CLAUDE_CONFIG_DIR: p.claudeDir, CLAUDE_CODE_OAUTH_TOKEN: token };
     }
-    if (kind === 'codex') return { CODEX_HOME: p.codexHome };
+    if (kind === 'codex' || kind === 'gpt') return { CODEX_HOME: p.codexHome };
     if (kind === 'gemini') return { GEMINI_CLI_HOME: p.geminiHome };
   }
   return isHostOwner ? {} : null;

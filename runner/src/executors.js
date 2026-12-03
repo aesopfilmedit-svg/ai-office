@@ -54,30 +54,15 @@ async function gemini(prompt, cfg, ctx) {
   return { ok: r.code === 0, result: r.out, note: r.code === 0 ? null : tail(r.err) || `結束代碼 ${r.code}` };
 }
 
-// GPT 沒有官方命令列工具，這裡直接呼叫 OpenAI API（只回文字、不碰任何檔案）。
-async function gpt(prompt, cfg, { signal }) {
-  const key = process.env[cfg.apiKeyEnv || 'OPENAI_API_KEY'];
-  if (!cfg.model) return { ok: false, result: '', note: '請在 config.json 的 agents.gpt.model 填入要用的模型名稱。' };
-  if (!key) return { ok: false, result: '', note: `找不到環境變數 ${cfg.apiKeyEnv || 'OPENAI_API_KEY'}。` };
-  try {
-    const res = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST', signal,
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: cfg.model, input: prompt }),
-    });
-    const j = await res.json();
-    if (!res.ok) return { ok: false, result: '', note: tail(j?.error?.message || res.statusText, 200) };
-    const text = (j.output || []).flatMap((o) => o.content || []).filter((c) => c.type === 'output_text').map((c) => c.text).join('\n');
-    return { ok: true, result: text };
-  } catch (e) {
-    return { ok: false, result: '', note: e.name === 'AbortError' ? '已停止' : tail(String(e.message), 200) };
-  }
+// GPT：用 ChatGPT 帳號（和 Codex 共用登入），只回文字、不動任何檔案。不需要 API 金鑰。
+async function gpt(prompt, cfg, ctx) {
+  const wrapped = '你是 ChatGPT，這是一份文字工作（寫作、企劃、分析、回答問題）。請直接用繁體中文給出完整的成品，不要修改或建立任何檔案。\n\n' + prompt;
+  return codex(wrapped, { ...cfg, command: cfg.command || 'codex', sandbox: 'read-only' }, ctx);
 }
 
 export const EXECUTORS = { claude, codex, gemini, gpt };
 
 export async function checkInstalled(kind, cfg) {
-  if (kind === 'gpt') return Boolean(cfg.model && process.env[cfg.apiKeyEnv || 'OPENAI_API_KEY']);
-  const r = await run(cfg.command || kind, ['--version'], { cwd: os.homedir() });
+  const r = await run(cfg.command || (kind === 'gpt' ? 'codex' : kind), ['--version'], { cwd: os.homedir() });
   return r.code === 0;
 }

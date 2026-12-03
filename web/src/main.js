@@ -206,7 +206,7 @@ $('fFam').onsubmit = async (e) => {
 };
 /* ---------- 連結我的 AI ---------- */
 const LK = ['claude', 'codex'];
-const OFF = { gpt: '需要 API 金鑰，目前不使用', gemini: 'Google 已停止個人帳號登入，目前不使用' };
+const OFF = { gemini: 'Google 已停止個人帳號登入，目前不使用' };
 const LK_NOTE = { claude: '用 Claude 訂閱帳號登入', codex: '用 ChatGPT 帳號登入', gemini: '用 Google 帳號登入' };
 let lkReq = null, lkTimer = null;
 function lkRender() {
@@ -215,7 +215,7 @@ function lkRender() {
     const on = a && online(a);
     return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
-  }).join('') + Object.entries(OFF).map(([k, t]) => `<div class="lk" style="--c:${TC[KINDS.indexOf(k)]}"><span class="dot"></span><b>${TEAMS[KINDS.indexOf(k)]}</b><small>${t.split('，')[0]}，目前不使用</small></div>`).join('');
+  }).join('') + `<div class="lk" style="--c:${TC[KINDS.indexOf('gpt')]}"><span class="dot"></span><b>GPT</b><small>和 Codex 共用你的 ChatGPT 帳號，連好 Codex 就能用（只寫文字、不動檔案）</small></div>` + Object.entries(OFF).map(([k, t]) => `<div class="lk" style="--c:${TC[KINDS.indexOf(k)]}"><span class="dot"></span><b>${TEAMS[KINDS.indexOf(k)]}</b><small>${t.split('，')[0]}，目前不使用</small></div>`).join('');
   $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
 }
 function lkShow(r) {

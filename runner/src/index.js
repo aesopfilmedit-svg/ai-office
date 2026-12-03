@@ -7,6 +7,9 @@ import { handleLink } from './link.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
+// GPT 是透過 Codex 指令、用 ChatGPT 帳號跑
+cfg.agents.gpt = { enabled: cfg.agents.codex?.enabled !== false, ...(cfg.agents.gpt || {}) };
+if (!cfg.agents.gpt.command && cfg.agents.codex?.command) cfg.agents.gpt.command = cfg.agents.codex.command;
 
 const { data: { user } } = await sb.auth.getUser();
 if (!user) {
@@ -43,7 +46,7 @@ async function refreshAgents() {
   for (const a of agents) {
     const acfg = cfg.agents[a.kind] || {};
     const mine = a.owner === user.id;
-    const env = installed[a.kind] ? (a.kind === 'gpt' ? (mine ? {} : null) : envFor(a.owner, a.kind, mine)) : null;
+    const env = installed[a.kind] ? envFor(a.owner, a.kind, mine) : null;
     const ok = env !== null;
     const was = ready.get(a.id);
     if (ok) {
@@ -149,7 +152,7 @@ async function checkLinks() {
   if (!HOST) return;
   const { data } = await sb.from('link_requests').select('*').eq('status', 'pending').order('created_at').limit(10);
   for (const r of data || []) {
-    if (r.kind !== 'gpt' && !installed[r.kind] && r.action === 'link') {
+    if (!installed[r.kind] && r.action === 'link') {
       await sb.from('link_requests').update({ status: 'failed', message: `代跑電腦還沒安裝 ${KIND_NAME[r.kind]}。`, updated_at: new Date().toISOString() }).eq('id', r.id);
       continue;
     }

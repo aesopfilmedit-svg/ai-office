@@ -7,6 +7,6 @@
     "claude": { "enabled": true, "command": "claude", "permissionMode": "acceptEdits", "extraArgs": [] },
     "codex":  { "enabled": true, "command": "codex", "sandbox": "workspace-write", "extraArgs": [] },
     "gemini": { "enabled": true, "command": "gemini", "extraArgs": [] },
-    "gpt":    { "enabled": false, "model": "", "apiKeyEnv": "OPENAI_API_KEY" }
+    "gpt":    { "enabled": true }
   }
 }
