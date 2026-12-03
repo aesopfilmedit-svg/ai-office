@@ -91,6 +91,12 @@ create policy "owner inserts details" on public.task_details for insert with che
 );
 create policy "owner updates details" on public.task_details for update using (owner = auth.uid()) with check (owner = auth.uid());
 
+-- ---------- 開放給登入的使用者（實際能讀寫什麼，仍由上面的規則決定） ----------
+grant usage on schema public to authenticated;
+grant select, insert, update on public.profiles, public.agents, public.tasks, public.task_details to authenticated;
+grant execute on function public.is_member() to authenticated;
+revoke all on public.members from anon, authenticated;
+
 -- ---------- 即時同步 ----------
 alter publication supabase_realtime add table public.tasks;
 alter publication supabase_realtime add table public.agents;
