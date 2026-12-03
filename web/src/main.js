@@ -70,7 +70,7 @@ async function load() {
 }
 
 // 剩餘額度：quota = { five_hour: { used, resets_at }, seven_day: {...} }
-const qw = (a, k) => { const w = a.quota?.[k]; return w && (!w.resets_at || w.resets_at * 1000 > Date.now()) ? w : null; };
+const qw = (a, k) => { const w = a.quota?.[k]; if (!w) return null; return !w.resets_at || w.resets_at * 1000 > Date.now() ? w : { used: 0, resets_at: null, reset: true }; };
 const quotaLeft = (a) => Math.min(...['five_hour', 'seven_day'].map((k) => { const w = qw(a, k); return w?.used != null ? 100 - w.used : 100; }));
 function resetText(sec) {
   if (!sec) return '';
@@ -84,7 +84,7 @@ function quotaHtml(a) {
     const w = qw(a, k);
     if (!w) return `<div class="qr"><span>${label}</span><div class="q"><i style="width:100%;opacity:.25"></i></div><small>還沒有資料</small></div>`;
     const left = w.used != null ? Math.max(0, Math.round(100 - w.used)) : null;
-    return `<div class="qr"><span>${label}</span><div class="q"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 100}%"></i></div><small><b>${left != null ? '剩 ' + left + '%' : '—'}</b> ${resetText(w.resets_at)}</small></div>`;
+    return `<div class="qr"><span>${label}</span><div class="q"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 100}%"></i></div><small><b>${left != null ? '剩 ' + left + '%' : '—'}</b> ${w.reset ? '已重置' : resetText(w.resets_at)}</small></div>`;
   }).join('');
   return `<div class="qa">${rows}</div>`;
 }

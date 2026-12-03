@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 
 // 額度格式：{ five_hour: { used: 0~100, resets_at: 秒 }, seven_day: {...}, at: ISO 時間 }
 const sec = (v) => (v == null ? null : v > 1e12 ? Math.round(v / 1000) : Math.round(v));
@@ -26,19 +27,31 @@ export function claudeFromStatus(rl) {
   return Object.keys(q).length ? q : null;
 }
 
-// Codex：讀這個帳號最近一次的 Codex 紀錄檔（本機檔案，不連網）
-function newestRollout(dir, depth = 0) {
-  let names; try { names = fs.readdirSync(dir).sort().reverse(); } catch { return null; }
-  for (const n of names) {
-    const p = path.join(dir, n);
-    if (depth < 3) { const r = newestRollout(p, depth + 1); if (r) return r; }
-    else if (n.endsWith('.jsonl')) return p;
+// Codex：讀這個帳號最近的 Codex 紀錄檔（本機檔案，不連網）。
+// ChatGPT App 會接著寫舊日期的檔案，所以依「修改時間」排序，找最近一個有額度資料的。
+function rollouts(root) {
+  const out = [];
+  const walk = (d, depth) => {
+    let names; try { names = fs.readdirSync(d); } catch { return; }
+    for (const n of names) {
+      if (out.length > 3000) return;
+      const p = path.join(d, n);
+      if (n.endsWith('.jsonl')) { try { out.push([fs.statSync(p).mtimeMs, p]); } catch {} }
+      else if (depth < 3) walk(p, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return out.sort((x, y) => y[0] - x[0]).slice(0, 15).map((x) => x[1]);
+}
+export function codexQuota(codexHome) {
+  for (const f of rollouts(path.join(codexHome || path.join(os.homedir(), '.codex'), 'sessions'))) {
+    const q = quotaFromFile(f);
+    if (q) return q;
   }
   return null;
 }
-export function codexQuota(codexHome) {
-  const f = newestRollout(path.join(codexHome || path.join(os.homedir(), '.codex'), 'sessions'));
-  if (!f) return null;
+
+function quotaFromFile(f) {
   let txt; try {
     const st = fs.statSync(f), fd = fs.openSync(f, 'r'), n = Math.min(st.size, 400_000), buf = Buffer.alloc(n);
     fs.readSync(fd, buf, 0, n, st.size - n); fs.closeSync(fd); txt = buf.toString('utf8');
@@ -57,7 +70,31 @@ export function codexQuota(codexHome) {
       const reset = w.resets_at ?? w.reset_at ?? (w.resets_in_seconds != null ? ts + w.resets_in_seconds : null);
       q[key] = { used: w.used_percent ?? null, resets_at: sec(reset) };
     }
-    return Object.keys(q).length ? q : null;
+    if (Object.keys(q).length) return q;
   }
   return null;
+}
+
+// Claude：用帳號自己的登入向 Anthropic 查訂閱額度（跟 Claude Code 的 /usage 同一個來源）。
+// 代跑主機本人：從 macOS 鑰匙圈讀 Claude Code 的登入（第一次可能會跳出「允許存取鑰匙圈」，按「永遠允許」）。
+export function hostClaudeToken() {
+  if (process.platform !== 'darwin') return null;
+  try {
+    const raw = execFileSync('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return JSON.parse(raw)?.claudeAiOauth?.accessToken || null;
+  } catch { return null; }
+}
+export async function claudeUsage(token) {
+  if (!token) return null;
+  try {
+    const res = await fetch('https://api.anthropic.com/api/oauth/usage', {
+      headers: { authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    const j = await res.json();
+    const q = {};
+    for (const k of ['five_hour', 'seven_day']) if (j?.[k]) q[k] = { used: j[k].utilization ?? null, resets_at: j[k].resets_at ? Math.round(Date.parse(j[k].resets_at) / 1000) : null };
+    return Object.keys(q).length ? q : null;
+  } catch { return null; }
 }

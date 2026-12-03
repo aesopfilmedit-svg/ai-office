@@ -5,7 +5,7 @@ import { EXECUTORS, checkInstalled } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
 import { startActivity } from './activity.js';
-import { codexQuota, claudeFromStatus } from './quota.js';
+import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken } from './quota.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -95,6 +95,16 @@ async function saveQuota(agentId, q) {
 }
 function checkCodexQuota() {
   for (const [id, slot] of ready) if (slot.kind === 'codex') saveQuota(id, codexQuota(slot.env?.CODEX_HOME));
+}
+let lastClaudeCheck = 0;
+async function checkClaudeQuota() {
+  if (Date.now() - lastClaudeCheck < 60_000) return;
+  lastClaudeCheck = Date.now();
+  for (const [id, slot] of ready) {
+    if (slot.kind !== 'claude') continue;
+    const token = slot.env?.CLAUDE_CODE_OAUTH_TOKEN || (slot.agent.owner === user.id ? hostClaudeToken() : null);
+    saveQuota(id, await claudeUsage(token));
+  }
 }
 
 // ---------- 執行 ----------
@@ -217,10 +227,10 @@ const activity = startActivity({
     const a = [...ready.values()].find((x) => x.agent.owner === user.id && x.kind === kind)?.agent;
     if (a) saveQuota(a.id, kind === 'claude' ? claudeFromStatus(rl) : rl);
   },
-  onStop: (kind) => { if (kind === 'codex') checkCodexQuota(); },
+  onStop: (kind) => { if (kind === 'codex') checkCodexQuota(); if (kind === 'claude') checkClaudeQuota(); },
 });
-const quotaTimer = setInterval(checkCodexQuota, 3 * 60_000);
-checkCodexQuota();
+const quotaTimer = setInterval(() => { checkCodexQuota(); checkClaudeQuota(); }, 5 * 60_000);
+checkCodexQuota(); checkClaudeQuota();
 
 // ---------- 結束 ----------
 async function shutdown() {
