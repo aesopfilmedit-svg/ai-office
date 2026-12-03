@@ -1,5 +1,5 @@
 -- AI 工作室資料庫結構
--- 在 Supabase 後台的 SQL Editor 貼上整份並執行一次即可。
+-- 在 Supabase 後台的 SQL Editor 貼上整份並執行。重複執行也沒關係。
 
 -- ---------- 成員白名單 ----------
 -- 只有這張表裡的 email 能看到辦公室的任何資料。
@@ -30,8 +30,11 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now()
 );
 alter table public.profiles enable row level security;
+drop policy if exists "members read profiles" on public.profiles;
 create policy "members read profiles" on public.profiles for select using (public.is_member());
+drop policy if exists "insert own profile" on public.profiles;
 create policy "insert own profile" on public.profiles for insert with check (id = auth.uid() and public.is_member());
+drop policy if exists "update own profile" on public.profiles;
 create policy "update own profile" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
 
 -- ---------- AI 帳號（每人最多 4 個：claude / gemini / gpt / codex） ----------
@@ -46,8 +49,11 @@ create table if not exists public.agents (
   unique (owner, kind)
 );
 alter table public.agents enable row level security;
+drop policy if exists "members read agents" on public.agents;
 create policy "members read agents" on public.agents for select using (public.is_member());
+drop policy if exists "insert own agents" on public.agents;
 create policy "insert own agents" on public.agents for insert with check (owner = auth.uid() and public.is_member());
+drop policy if exists "update own agents" on public.agents;
 create policy "update own agents" on public.agents for update using (owner = auth.uid()) with check (owner = auth.uid());
 
 -- ---------- 任務（大家都看得到標題和時間） ----------
@@ -66,12 +72,15 @@ create table if not exists public.tasks (
 create index if not exists tasks_created_idx on public.tasks (created_at desc);
 create index if not exists tasks_agent_idx on public.tasks (agent_id, status);
 alter table public.tasks enable row level security;
+drop policy if exists "members read tasks" on public.tasks;
 create policy "members read tasks" on public.tasks for select using (public.is_member());
 -- 只能替「自己的」AI 派工：別人不可能叫你的電腦做事。
+drop policy if exists "insert own tasks" on public.tasks;
 create policy "insert own tasks" on public.tasks for insert with check (
   owner = auth.uid() and public.is_member()
   and exists (select 1 from public.agents a where a.id = agent_id and a.owner = auth.uid())
 );
+drop policy if exists "update own tasks" on public.tasks;
 create policy "update own tasks" on public.tasks for update using (owner = auth.uid()) with check (
   owner = auth.uid()
   and exists (select 1 from public.agents a where a.id = agent_id and a.owner = auth.uid())
@@ -85,10 +94,13 @@ create table if not exists public.task_details (
   result text
 );
 alter table public.task_details enable row level security;
+drop policy if exists "owner reads details" on public.task_details;
 create policy "owner reads details" on public.task_details for select using (owner = auth.uid());
+drop policy if exists "owner inserts details" on public.task_details;
 create policy "owner inserts details" on public.task_details for insert with check (
   owner = auth.uid() and exists (select 1 from public.tasks t where t.id = task_id and t.owner = auth.uid())
 );
+drop policy if exists "owner updates details" on public.task_details;
 create policy "owner updates details" on public.task_details for update using (owner = auth.uid()) with check (owner = auth.uid());
 
 -- ---------- 開放給登入的使用者（實際能讀寫什麼，仍由上面的規則決定） ----------
@@ -98,9 +110,9 @@ grant execute on function public.is_member() to authenticated;
 revoke all on public.members from anon, authenticated;
 
 -- ---------- 即時同步 ----------
-alter publication supabase_realtime add table public.tasks;
-alter publication supabase_realtime add table public.agents;
-alter publication supabase_realtime add table public.profiles;
+do $$ begin alter publication supabase_realtime add table public.tasks; exception when duplicate_object then null; end $$;
+do $$ begin alter publication supabase_realtime add table public.agents; exception when duplicate_object then null; end $$;
+do $$ begin alter publication supabase_realtime add table public.profiles; exception when duplicate_object then null; end $$;
 
 -- ---------- 把自己加進白名單 ----------
 -- 把下面的 email 換成你登入用的 email，再執行這一行：
