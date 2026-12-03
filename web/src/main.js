@@ -137,6 +137,7 @@ function render() {
     const all = done.filter((t) => kindOf(t) === k), my = all.filter((t) => t.owner === me.id).length;
     return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
+  office?.setDone?.(done.length);
   // 紀錄
   const rows = [...S.tasks.values()].filter((t) => t.note !== '直接使用' && ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)))
     .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);

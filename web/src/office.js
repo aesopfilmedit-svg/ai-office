@@ -153,7 +153,7 @@ const free=()=>SP.filter(s=>s.o==null);
 function route(b,d){const atSpot=b.at&&Math.hypot(b.x-b.at.x,b.z-b.at.z)<.05&&!b.path.length;const start=atSpot?b.at.app:{x:b.x,z:b.z};
  return[...(atSpot?[start]:[]),...navPath(start,d.app),{x:d.x,z:d.z}]}
 function go(b,d,mode){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=route(b,d);b.dest=d;b.mode=mode;b.sit=false;b.y=0}
-function pickSpot(){const f=free();if(!f.length)return null;const so=f.filter(s=>s.sofa);return so.length&&Math.random()<.45?pick(so):pick(f)}
+function pickSpot(){const f=free();if(!f.length)return null;const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
 function goSpot(b){const s=pickSpot();if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
 function goSeat(b){go(b,b.seat,'toSeat')}
 function say(b,text,dur){b.msg={text,until:now+dur};b.bub.textContent=text;b.bub.className='bub on'}
@@ -166,7 +166,7 @@ function addBot(d){
  b.lo=document.createElement('div');b.lo.className='lo';b.lo.textContent='額度低';
  b.nm=document.createElement('div');b.nm.className='nm';
  ov.append(b.bub,b.pr,b.lo,b.nm);
- if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot();if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
+ if(d.state==='offline'){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot();if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
 function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm].forEach(e=>e.remove());bots.delete(b.id)}
 function sync(data){
@@ -175,8 +175,10 @@ function sync(data){
   if(b&&(b.d.accessory!==d.accessory||b.d.slot!==d.slot)){removeBot(b);b=null}
   if(!b)b=addBot(d);b.d=d;
   const busy=d.state==='working'||d.state==='queued';
-  if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);
-  if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b);
+  if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
+  else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
+  if(!b.hidden){if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);
+  if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
   b.nm.textContent=d.mine?'':d.ownerName;b.nm.style.display=d.mine?'none':''}
  for(const b of list())if(!seen.has(b.id))removeBot(b)}
 const TALK=[['欸，{w}已經盯著螢幕好久了','對啊，連咖啡都沒喝','是不是被派了超大的需求？','我看八成是'],['聽說{w}的 commit 只寫了「fix」','哈哈，又是那樣','噓，小聲一點'],['你覺得{w}這次會一次就過嗎？','我賭不會','賭一杯咖啡'],['{w}剛剛是不是偷偷重構了整個專案？','真的假的','進度看起來還早'],['今天做了幾件？','幾件而已，現在放空中','羨慕，我還在等派工'],['等等去打桌球嗎？','好啊，輸的去泡咖啡','成交']];
@@ -189,8 +191,32 @@ function convoTick(dt){
   let a=g[0],b=g[1];for(let i=0;i+1<g.length;i++)if(g[i+1].at.si-g[i].at.si===1){a=g[i];b=g[i+1];break}
   const wk=list().filter(x=>x.mode==='seat'&&x.d.state==='working');let lines=pick(TALK);if(lines[0].includes('{w}')&&!wk.length)lines=TALK[5];
   const w=wk.length?shortName(pick(wk).d):'';convo={a,b,lines:lines.map(l=>l.replace('{w}',w)),i:0,next:now};return}}
-function step(dt){now+=dt;
- for(const b of list()){
+/* ---------- easter eggs ---------- */
+// 1) fishing: idle characters at the river bank cast a rod; now and then a fish jumps out
+const rodM=new THREE.MeshStandardMaterial({color:'#6b4a2e',roughness:.6}),lineM=new THREE.LineBasicMaterial({color:'#f4f1ea'}),bobM=new THREE.MeshStandardMaterial({color:'#e2452f',roughness:.5}),fishM=new THREE.MeshStandardMaterial({color:'#f08a3c',roughness:.4,metalness:.2});
+for(const s of SP){if(s.where!=='河邊')continue;const g=new THREE.Group();g.position.set(s.x,0,s.z);g.rotation.y=s.ry;g.visible=false;scene.add(g);
+ const rod=new THREE.Mesh(new THREE.CylinderGeometry(.012,.025,1.9,6),rodM);rod.position.set(.28,1.05,.65);rod.rotation.x=1.05;g.add(rod);
+ const tip=new THREE.Vector3(.28,1.5,1.45),bob=new THREE.Vector3(.28,.07,2.0);const ln=new THREE.Line(new THREE.BufferGeometry().setFromPoints([tip,bob]),lineM);g.add(ln);
+ const bb=new THREE.Mesh(new THREE.SphereGeometry(.06,10,8),bobM);bb.position.copy(bob);g.add(bb);
+ const fish=new THREE.Group();const fb=new THREE.Mesh(new THREE.SphereGeometry(.12,12,8),fishM);fb.scale.set(.55,.6,1.3);fish.add(fb);const ft=new THREE.Mesh(new THREE.ConeGeometry(.1,.16,4),fishM);ft.rotation.x=-Math.PI/2;ft.position.z=-.2;fish.add(ft);fish.visible=false;g.add(fish);
+ s.rod={g,bb,fish,bob,next:rnd(6,14),jump:-1}}
+function fishTick(dt){for(const s of SP){if(!s.rod)continue;const b=list().find(x=>x.at===s&&x.mode==='rest'&&!x.path.length&&!x.hidden);const r=s.rod;r.g.visible=!!b;if(!b){r.fish.visible=false;r.jump=-1;continue}
+ r.bb.position.y=r.bob.y+Math.sin(now*3)*.02;
+ if(r.jump<0){r.next-=dt;if(r.next<=0){r.jump=0;r.fish.visible=true;say(b,pick(['釣到了！🐟','哇，好大一條！','又是小魚…放回去吧','今晚加菜！']),2.6);b.timer=Math.max(b.timer,6)}}
+ else{r.jump+=dt/1.1;const p=r.jump;r.fish.position.set(r.bob.x,.05+Math.sin(p*Math.PI)*1.1,r.bob.z-p*.9);r.fish.rotation.x=(p-.5)*2.4;if(p>=1){r.jump=-1;r.fish.visible=false;r.next=rnd(10,22)}}}}
+// 2) tents: characters whose AI is offline sleep inside; click a tent to peek
+const tentOf=b=>{let h=0;for(const c of b.id)h=(h*31+c.charCodeAt(0))>>>0;return h%N.TENTS.length};
+const tip=document.createElement('div');tip.className='bub';ov.append(tip);let tipUntil=0,tipAt=null;
+function peekTent(i){const t=N.TENTS[i];const z=list().filter(b=>b.hidden&&tentOf(b)===i);
+ if(!z.length){tip.textContent=pick(['帳篷裡沒有人','空空的，只有睡袋','裡面只有一盞手電筒']);tip.className='bub on';tipUntil=now+2.6;tipAt=t;return}
+ z.forEach((b,k)=>{const off=(k-(z.length-1)/2)*.75;b.x=t.x+Math.cos(t.ry)*off;b.z=t.z-Math.sin(t.ry)*off;b.ry=t.ry;b.y=.28;b.sleepUntil=now+7;say(b,pick(['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）']),7)})}
+const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
+renderer.domElement.addEventListener('pointerdown',e=>downAt=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
+ const hit=ray.intersectObjects(N.TENTS.map(t=>t.g),true)[0];if(!hit)return;let o=hit.object;while(o&&!N.TENTS.some(t=>t.g===o))o=o.parent;const i=N.TENTS.findIndex(t=>t.g===o);if(i>=0)peekTent(i)});
+renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);renderer.domElement.style.cursor=ray.intersectObjects(N.TENTS.map(t=>t.g),true).length?'pointer':''});
+function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
+ for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
    if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
@@ -199,7 +225,8 @@ function step(dt){now+=dt;
  convoTick(dt)}
 function animBots(t){
  for(const s of allSeats){s.screen.material=M.screenOff;s.used=false}
- for(const b of list()){const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
+ for(const b of list()){const vis=!b.hidden||b.sleepUntil>now;b.g.visible=b.sh.visible=vis;if(b.hidden){if(vis){b.g.position.set(b.x,b.y,b.z);b.g.rotation.order='YXZ';b.g.rotation.set(-Math.PI/2+.12+Math.sin(t*1.6)*.03,b.ry,0);b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;
+ const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
  if(walk)y=N.groundY(b.x,b.z);if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
  const ph=t*10+b.seat.x,sw=walk?Math.sin(ph)*.6:0,talking=b.msg!=null;
@@ -240,7 +267,8 @@ const mins=ms=>{const m=Math.floor(ms/60000);return m<1?'剛開始':m<60?m+' 分
 function overlay(){
  PODS.forEach(([cx,cz],p)=>{if(!tags[p])return;const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
- for(const b of list()){const [x,y]=proj(b.x,b.y+(view==='top'?.6:1.68),b.z);
+ if(tipUntil&&tipAt){const [x,y]=proj(tipAt.x,1.8,tipAt.z);tip.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
+ for(const b of list()){const hv=b.hidden&&!(b.sleepUntil>now);b.nm.style.visibility=b.lo.style.visibility=hv?'hidden':'';const [x,y]=proj(b.x,b.y+(b.hidden?.9:view==='top'?.6:1.68),b.z);
   if(b.msg)b.bub.style.transform=`translate(${x}px,${y-4}px) translate(-50%,-100%)`;
   const w=b.mode==='seat'&&b.d.state==='working';b.pr.style.display=w?'flex':'none';
   if(w){b.pr.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;b.pr.lastChild.textContent=b.d.startedAt?mins(Date.now()-b.d.startedAt):''}
@@ -251,6 +279,6 @@ function overlay(){
 applyPal();applyMood();setView('iso');
 let last=performance.now(),acc=0;
 renderer.setAnimationLoop(ts=>{const dt=Math.min(.05,(ts-last)/1000);last=ts;step(dt);animBots(ts/1000);N.tick(ts/1000);controls.update();if(pix){const sh=scene.background;noNormal.forEach(o=>o.visible=false);const blobs=[];scene.traverse(o=>{if(o.material===blobM&&o.visible){blobs.push(o);o.visible=false}});scene.overrideMaterial=nrmMat;renderer.setRenderTarget(nrmRT);renderer.render(scene,cam);renderer.setRenderTarget(null);scene.overrideMaterial=null;noNormal.forEach(o=>o.visible=true);blobs.forEach(o=>o.visible=true)}composer.render();overlay();});
-return{sync,setPix(v){pix=v==='on';resize();applyMood()},setMood(v){mood=v;applyMood()},setPal(v){pal=v;applyPal();applyMood()},setView,
+return{setDone(n){N.setFire(n)},sync,setPix(v){pix=v==='on';resize();applyMood()},setMood(v){mood=v;applyMood()},setPal(v){pal=v;applyPal();applyMood()},setView,
  focus(id){const b=bots.get(id);if(!b)return;const off=cam.position.clone().sub(controls.target);controls.target.set(b.x,1,b.z);cam.position.copy(controls.target).add(off);cam.zoom=2.2;cam.updateProjectionMatrix();controls.update()}};
 }

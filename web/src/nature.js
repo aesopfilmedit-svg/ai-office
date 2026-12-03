@@ -117,7 +117,8 @@ plight('#ff8fc0',0,5,7,10.5,2.6,2.6);
 const canvas1=M('#efe6d2',{r:.9,f:true}),canvas2=M('#c9734a',{r:.9,f:true}),canvas3=M('#6f8a5a',{r:.9,f:true}),inside=M('#3b2c22',{r:1,x:{side:THREE.DoubleSide}}),rope=M('#d8cfbf'),stake=M('#555');
 const guy=(g,ax,ay,az,bx,bz)=>{const a=new THREE.Vector3(ax,ay,az),b=new THREE.Vector3(bx,.02,bz),d=b.clone().sub(a),m=add(new THREE.CylinderGeometry(.008,.008,d.length(),4),rope,(ax+bx)/2,(ay+.02)/2,(az+bz)/2,{p:g,cast:false,nonav:1});m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());add(new THREE.CylinderGeometry(.02,.01,.12,4),stake,bx,.04,bz,{p:g,cast:false,nonav:1})};
 // A-frame ridge tent: two sloped canvas panels, back wall, open door flaps, poles, guy ropes, groundsheet
-const aTent=(x,z,ry,m,trim)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+const TENTS=[];
+const aTent=(x,z,ry,m,trim)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);TENTS.push({g,x:x+Math.sin(ry)*2.1,z:z+Math.cos(ry)*2.1,ry});
  const L=2.6,H=1.45,Wd=1.2,sl=Math.hypot(Wd,H),ang=Math.atan2(H,Wd);
  B(2.8,.02,3.0,M('#5b6b4a',{r:1}),0,0,.1,{p:g,cast:false,nonav:1});
  [-1,1].forEach(e=>{const p=add(new THREE.BoxGeometry(.04,sl,L+.3),m,e*Wd/2,H/2,0,{p:g});p.rotation.z=e*(Math.PI/2-ang);
@@ -134,7 +135,7 @@ const aTent=(x,z,ry,m,trim)=>{const g=new THREE.Group();g.position.set(x,0,z);g.
  [-.15,.15].forEach(dx=>B(.12,.08,.26,M('#3a3a3a'),dx,.01,L/2+.75,{p:g,r:.03}))};
 aTent(23.2,17.4,0,canvas1,M('#b9a98c'));aTent(27.4,16.6,-.3,canvas2,M('#8a3f25'));
 // dome tent with crossing poles, vestibule, window and guy lines
-const dome=(x,z,ry,m)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+const dome=(x,z,ry,m)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);TENTS.push({g,x:x+Math.sin(ry)*2.0,z:z+Math.cos(ry)*2.0,ry});
  const d=add(new THREE.SphereGeometry(1.15,24,12,0,Math.PI*2,0,Math.PI/2),m,0,0,0,{p:g});d.scale.y=.82;
  const pole=M('#2b2b2b',{m:.5,r:.4});[Math.PI/4,-Math.PI/4].forEach(a=>{const t=add(new THREE.TorusGeometry(1.165,.02,5,32,Math.PI),pole,0,0,0,{p:g,cast:false});t.rotation.y=a;t.scale.y=.82});
  const v=add(new THREE.SphereGeometry(.75,16,8,-Math.PI/2,Math.PI,0,Math.PI/2),M('#56704a',{r:.9,f:true,x:{side:THREE.DoubleSide}}),0,0,.75,{p:g});v.scale.set(1,1.15,1.1);
@@ -171,12 +172,17 @@ BAR_STOOLS.forEach((x,i)=>spots.push({x,z:4.85,ry:Math.PI,y:.58,sit:1,sofa:'bar'
 HIGH.forEach(([hx,hz])=>[0,2.1].forEach(a=>{const x=hx+Math.cos(a)*.75,z=hz+Math.sin(a)*.75,ry=face(x,z,hx,hz);spots.push({x,z,ry,y:.52,sit:1,where:'露天酒吧',app:{x:x+Math.cos(a)*.55,z:z+Math.sin(a)*.55}})}));
 [-1,1].forEach(e=>[-.45,.45].forEach(dx=>{const z=PIC.z+e*.62;spots.push({x:PIC.x+dx,z,ry:e>0?Math.PI:0,y:.17,sit:1,where:'野餐桌',app:{x:PIC.x+dx,z:z+e*.6}})}));
 spots.push({x:18.3,z:22.35,ry:0,y:.55,sit:1,where:'吊床',app:{x:18.3,z:21.5}});
-[[4.0,7.6,Math.PI*0+0],[13.0,12.4,Math.PI],[24.0,12.2,Math.PI],[30.5,8.2,0]].forEach(([x,z,ry])=>spots.push({x,z,ry,y:0,where:'河邊',app:{x,z}}));
+[[4.0,7.3,0],[13.0,12.4,Math.PI],[24.0,12.2,Math.PI],[30.5,8.2,0]].forEach(([x,z,ry])=>spots.push({x,z,ry,y:0,where:'河邊',app:{x,z}}));
 spots.push({x:16.6,z:10.1,ry:-Math.PI/2,y:archY(10.1)+.04,where:'小橋',app:{x:16.9,z:9.0}});
 
+// sparks rising from the campfire (more when more work is done today)
+const sparkM=glow('#ffd27a','#ff9a3a',2,3);const sparks=[];for(let i=0;i<24;i++){const m=add(new THREE.SphereGeometry(.035,5,4),sparkM,FIRE.x,.5,FIRE.z,{cast:false,nonav:1});m.userData.p=R();sparks.push(m)}
+let fireLv=.35;
+function setFire(done){fireLv=Math.min(1,done/15);}
 // ---------- animation + mood ----------
-function tick(t){fire.scale.set(1+Math.sin(t*9)*.06,1+Math.sin(t*7.3)*.12,1+Math.cos(t*8)*.06);fire2.scale.y=1+Math.sin(t*11)*.15;fireL.intensity=fireL.userData.base*(1+Math.sin(t*13)*.08+Math.sin(t*7)*.06);
+function tick(t){const k=.55+fireLv*1.1;fire.scale.set(k*(1+Math.sin(t*9)*.06),k*(1+Math.sin(t*7.3)*.12),k*(1+Math.cos(t*8)*.06));fire.position.y=.25+.4*k;fire2.scale.set(k,k*(1+Math.sin(t*11)*.15),k);fire2.position.y=.2+.3*k;fireL.intensity=fireL.userData.base*(.6+fireLv*.9)*(1+Math.sin(t*13)*.08+Math.sin(t*7)*.06);
+ const ns=Math.round(4+fireLv*20);sparks.forEach((m,i)=>{m.visible=i<ns;if(!m.visible)return;const p=(t*.35+m.userData.p)%1;m.position.set(FIRE.x+Math.sin(i*3.1+t)*.25*p,.6+p*(1.6+fireLv*1.6),FIRE.z+Math.cos(i*2.3+t)*.25*p);m.scale.setScalar(1-p)});
  ripples.forEach((m,i)=>{m.position.x+=.004;if(m.position.x>36)m.position.x=0;m.material.opacity=.45+Math.sin(t*2+i)*.15})}
 function setMood(f){EM.forEach(([m,d,n])=>m.emissiveIntensity=d+(n-d)*f);LT.forEach(([l,d,n])=>{l.intensity=d+(n-d)*f;l.userData.base=l.intensity;l.visible=l.intensity>0});waterM.emissiveIntensity=.25+f*.15}
 setMood(0);
-return{groundY,blockedWater,spots,DECK,FIRE,BR,tick,setMood,ground,grassM:grass}}
+return{TENTS,setFire,groundY,blockedWater,spots,DECK,FIRE,BR,tick,setMood,ground,grassM:grass}}
