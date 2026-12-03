@@ -209,10 +209,10 @@ ROWS.forEach(({team,cz,aisle})=>{const dz=cz-1.15,bz=dz-.62;PODS[team]=[18.2,dz]
   cyl(.03,.03,.3,'metal',x,.79,mz-.06,{seg:8});B(.34,.02,.2,'metal',x,.79,mz-.06,{r:.01});
   // keyboard, mouse, lamp, little things
   B(.62,.025,.18,'dark',x-.05,.79,dz+.2,{r:.01});B(.07,.03,.11,'dark',x+.42,.79,dz+.18,{r:.015});
-  const lx=x+1.0;cyl(.09,.11,.03,'brass',lx,.79,dz-.2,{seg:14});cyl(.012,.012,.42,'brass',lx,.79,dz-.2,{seg:6});add(new THREE.CylinderGeometry(.06,.15,.14,16,1,true),M.bulb,lx,1.25,dz-.2,{cast:false});deskLamps.push([lx,dz-.2]);
+  const lx=x+1.0;cyl(.09,.11,.03,'brass',lx,.79,dz-.2,{seg:14});cyl(.012,.012,.42,'brass',lx,.79,dz-.2,{seg:6});const bulb=add(new THREE.CylinderGeometry(.06,.15,.14,16,1,true),M.bulb,lx,1.25,dz-.2,{cast:false});deskLamps.push([lx,dz-.2]);const lampI=deskLamps.length-1;
   if(i%2)cyl(.1,.08,.18,'pot',x-1.0,.79,dz-.25,{seg:12}),add(new THREE.IcosahedronGeometry(.17,0),'leaf',x-1.0,1.06,dz-.25);else cyl(.045,.04,.11,pick(['white','beanB','ceramic']),x-.85,.79,dz+.1,{seg:10});
   execChair(x,cz,Math.PI);
-  seats[team].push({x,z:cz,y:.32,ry:Math.PI,sit:1,pod:team,screen:sc,access:[[16.6,aisle],[x,aisle]]})});
+  seats[team].push({x,z:cz,y:.32,ry:Math.PI,sit:1,pod:team,screen:sc,bulb,lampI,access:[[16.6,aisle],[x,aisle]]})});
  B(.4,.025,.12,LED[team],18.9,.79,dz,{cast:false,r:.01})});
 M.screenOn.side=M.screenOff.side=THREE.DoubleSide;
 const allSeats=Object.values(seats).flat();
@@ -280,6 +280,8 @@ LP.forEach(([x,z],i)=>{const y=i<1?2.55:2.7;cyl(.008,.008,WH+.6-y,'black',x,y+.2
 STOOL.forEach(x=>{const y=2.25;cyl(.006,.006,WH+.6-y,'black',x,y+.2,3.2,{seg:4,cast:false});add(new THREE.SphereGeometry(.22,20,10,0,Math.PI*2,0,Math.PI/2),'brass',x,y,3.2,{cast:false});add(new THREE.SphereGeometry(.08,12,8),M.bulb,x,y-.02,3.2,{cast:false})});
 addL(12.2,1.9,3.2,.9);addL(10.6,1.7,.8,.35,'#ffb36b',6);addL(9.1,1.55,21.8,.7);addL(2.1,1.3,21,.45,'#ffc98a',8);addL(6.6,2.6,17.4,.45);addL(3.2,2.4,15.5,.35);
 deskLamps.forEach(([x,z])=>addL(x,1.15,z,.32,'#ffcf7a',7));
+{const L0=lights.length-deskLamps.length;allSeats.forEach(s=>s.light=lights[L0+s.lampI])}
+mat('bulbOff','#cfc4b0',{r:.6});let lampLvl=0;
 // lighting
 const hemi=new THREE.HemisphereLight('#fff','#444',1);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff',3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const sc_=sun.shadow.camera;sc_.left=-28;sc_.right=28;sc_.top=28;sc_.bottom=-28;sc_.near=1;sc_.far=120;sun.shadow.bias=-.0004;sun.shadow.normalBias=.03;sun.shadow.radius=4;
@@ -304,14 +306,42 @@ sp(22.3,19.6,Math.PI/2,[[16.6,15],[22.3,15]],{where:'桌球'});sp(26.1,19.6,-Mat
 sp(30,17.9,Math.PI,[[16.6,15],[30,15]],{where:'街機'});sp(31.3,17.9,Math.PI,[[16.6,15],[31.3,15]],{where:'街機'});
 sp(29.4,22.2,Math.PI,[[16.6,15],[28.5,15],[28.5,21],[29.4,21]],{y:.1,sit:1,where:'懶骨頭'});sp(31,22.3,Math.PI,[[16.6,15],[32.2,15],[32.2,21],[31,21]],{y:.1,sit:1,where:'懶骨頭'});
 sp(34,20.5,Math.PI,[[16.6,15],[34,15]],{where:'手足球'});sp(34,21.95,0,[[16.6,15],[35.3,15],[35.3,22.6],[34,22.6]],{where:'手足球'});
-for(const s of [...SP,...allSeats])s.access=[...s.access.map(([x,z])=>({x,z})),{x:s.x,z:s.z}];
+for(const s of [...SP,...allSeats]){const a=s.access[s.access.length-1];s.app={x:a[0],z:a[1]}}
+// approach points in front of the seat (never through the furniture)
+for(const s of SP){if(s.sofa==='R')s.app={x:9.85,z:s.z};if(s.where==='街機')s.app={x:s.x,z:18.95};if(s.where==='閱讀角'&&s.ry===Math.PI/2)s.app={x:3.75,z:s.z}}
+/* ---------- navigation grid: characters walk around furniture, never through it ---------- */
+const NC=.25,NW=Math.ceil(RW/NC),ND=Math.ceil(RD/NC),RAD=.3,blocked=new Uint8Array(NW*ND);
+{const bx=new THREE.Box3();scene.updateMatrixWorld(true);
+ scene.traverse(o=>{if(!o.isMesh||o===fl||o.material?.isMeshBasicMaterial||!o.visible)return;bx.setFromObject(o);
+  if(bx.min.y>1.0||bx.max.y<.12||bx.max.y-bx.min.y<.03)return;
+  const x0=Math.max(0,Math.floor((bx.min.x-RAD)/NC)),x1=Math.min(NW-1,Math.floor((bx.max.x+RAD)/NC)),z0=Math.max(0,Math.floor((bx.min.z-RAD)/NC)),z1=Math.min(ND-1,Math.floor((bx.max.z+RAD)/NC));
+  for(let i=x0;i<=x1;i++)for(let k=z0;k<=z1;k++)blocked[k*NW+i]=1});
+ for(let i=0;i<NW;i++)for(let k=0;k<ND;k++){const x=(i+.5)*NC,z=(k+.5)*NC;if(x<RAD+.15||z<RAD+.15||x>RW-RAD||z>RD-RAD)blocked[k*NW+i]=1}}
+const cellOf=(x,z)=>[Math.min(NW-1,Math.max(0,Math.floor(x/NC))),Math.min(ND-1,Math.max(0,Math.floor(z/NC)))];
+function nearFree(i,k){if(!blocked[k*NW+i])return[i,k];for(let r=1;r<40;r++)for(let a=-r;a<=r;a++)for(const [di,dk] of [[a,-r],[a,r],[-r,a],[r,a]]){const x=i+di,z=k+dk;if(x>=0&&z>=0&&x<NW&&z<ND&&!blocked[z*NW+x])return[x,z]}return[i,k]}
+function clear(ax,az,bx,bz){const d=Math.hypot(bx-ax,bz-az),n=Math.ceil(d/.08);for(let t=0;t<=n;t++){const [i,k]=cellOf(ax+(bx-ax)*t/n,az+(bz-az)*t/n);if(blocked[k*NW+i])return false}return true}
+function navPath(from,to){
+ const [si,sk]=nearFree(...cellOf(from.x,from.z)),[gi,gk]=nearFree(...cellOf(to.x,to.z)),S=sk*NW+si,G=gk*NW+gi;
+ const g=new Float32Array(NW*ND).fill(Infinity),prev=new Int32Array(NW*ND).fill(-1),done=new Uint8Array(NW*ND),open=[S];g[S]=0;
+ const h=c=>Math.hypot(c%NW-gi,Math.floor(c/NW)-gk);
+ while(open.length){let bi=0,bf=Infinity;for(let j=0;j<open.length;j++){const f=g[open[j]]+h(open[j]);if(f<bf){bf=f;bi=j}}
+  const c=open[bi];open[bi]=open[open.length-1];open.pop();if(c===G)break;if(done[c])continue;done[c]=1;const ci=c%NW,ck=Math.floor(c/NW);
+  for(let di=-1;di<=1;di++)for(let dk=-1;dk<=1;dk++){if(!di&&!dk)continue;const ni=ci+di,nk=ck+dk;if(ni<0||nk<0||ni>=NW||nk>=ND)continue;const n=nk*NW+ni;if(blocked[n]||done[n])continue;
+   if(di&&dk&&(blocked[ck*NW+ni]||blocked[nk*NW+ci]))continue;const ng=g[c]+(di&&dk?1.414:1);if(ng<g[n]){g[n]=ng;prev[n]=c;open.push(n)}}}
+ const cells=[];for(let c=G;c!==-1;c=prev[c]){cells.push(c);if(c===S)break}cells.reverse();
+ if(cells[0]!==S)return[{x:to.x,z:to.z}];
+ let pts=cells.map(c=>({x:(c%NW+.5)*NC,z:(Math.floor(c/NW)+.5)*NC}));pts[0]={x:from.x,z:from.z};pts[pts.length-1]={x:to.x,z:to.z};
+ const out=[pts[0]];let a=0;while(a<pts.length-1){let b=pts.length-1;while(b>a+1&&!clear(pts[a].x,pts[a].z,pts[b].x,pts[b].z))b--;out.push(pts[b]);a=b}
+ return out.slice(1)}
+window.__nav={blocked,NW,ND,NC,SP,seats:allSeats,navPath};
 
 /* ---------- live bots (driven by real data) ---------- */
 let now=0,convo=null,tc=0;
 const bots=new Map();const list=()=>[...bots.values()];
 function place(b,p){b.at=p;b.x=p.x;b.z=p.z;b.y=p.y||0;b.ry=p.ry;b.sit=!!p.sit}
 const free=()=>SP.filter(s=>s.o==null);
-function route(b,d){return[...b.at.access.slice(0,-1).reverse(),...d.access]}
+function route(b,d){const atSpot=b.at&&Math.hypot(b.x-b.at.x,b.z-b.at.z)<.05&&!b.path.length;const start=atSpot?b.at.app:{x:b.x,z:b.z};
+ return[...(atSpot?[start]:[]),...navPath(start,d.app),{x:d.x,z:d.z}]}
 function go(b,d,mode){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=route(b,d);b.dest=d;b.mode=mode;b.sit=false;b.y=0}
 function pickSpot(){const f=free();if(!f.length)return null;const so=f.filter(s=>s.sofa);return so.length&&Math.random()<.45?pick(so):pick(f)}
 function goSpot(b){const s=pickSpot();if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
@@ -358,7 +388,7 @@ function step(dt){now+=dt;
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){
- for(const s of allSeats)s.screen.material=M.screenOff;
+ for(const s of allSeats){s.screen.material=M.screenOff;s.used=false}
  for(const b of list()){const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
  if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
@@ -369,7 +399,8 @@ function animBots(t){
  b.feet.forEach((f,i)=>{f.visible=!b.sit;f.position.z=.03+(walk?(i?-1:1)*Math.sin(ph)*.12:0)});
  const bl=b.d.state==='offline'?true:((t+b.seat.x*.83)%4.2)<.13;b.eyes.forEach(e=>e.scale.y=bl?.1:1);
  b.sh.position.set(b.x,.012,b.z);
- if(b.mode==='seat'&&b.d.state==='working')b.seat.screen.material=M.screenOn}}
+ if(b.mode==='seat'&&b.d.state==='working'){b.seat.screen.material=M.screenOn;b.seat.used=true}}
+ for(const s of allSeats){s.light.intensity=s.used?lampLvl*11*.32:0;s.bulb.material=s.used?M.bulb:M.bulbOff}}
 
 /* ---------- moods ---------- */
 const MOODS={
@@ -382,7 +413,7 @@ function applyPal(){const P=PAL[pal];for(const k in P)if(M[k])M[k].color.set(P[k
 function applyMood(){const m=MOODS[mood];document.documentElement.style.setProperty('--stage',m.bg);renderer.setClearColor(m.bg);
  sun.color.set(m.sun);sun.intensity=m.sunI;sun.position.copy(target).add(new THREE.Vector3(...m.sunPos));
  hemi.color.set(m.hemi[0]);hemi.groundColor.set(m.hemi[1]);hemi.intensity=m.hemi[2]*(pal==='nordic'?1.1:1);
- lights.forEach(l=>{l.intensity=m.lamp*11*l.userData.k;l.visible=m.lamp>0});M.bulb.emissiveIntensity=m.bulb;LED.forEach(l=>l.emissiveIntensity=m.led*(pal==='nordic'?.6:1));
+ lampLvl=m.lamp;lights.forEach(l=>{l.intensity=m.lamp*11*l.userData.k;l.visible=m.lamp>0});M.bulb.emissiveIntensity=m.bulb;LED.forEach(l=>l.emissiveIntensity=m.led*(pal==='nordic'?.6:1));
  M.screenOn.emissiveIntensity=m.scr;beamM.opacity=mood==='day'?.32:mood==='dusk'?.22:0;M.tvOn.emissiveIntensity=m.tv;M.arcScr.emissiveIntensity=M.arcScr2.emissiveIntensity=m.scr*.9;bloom.strength=m.bloom*(pal==='nordic'?.7:1)*(pix?.6:1);renderer.toneMappingExposure=m.exp;
  drawOutside(m);document.body.dataset.mood=mood}
 function drawBoard(){const g=boardC.getContext('2d'),all=list();g.fillStyle='#f3efe6';g.fillRect(0,0,1024,512);g.fillStyle='#2a2d3a';g.font='700 54px "Noto Sans TC",sans-serif';g.fillText('派工看板',48,86);
