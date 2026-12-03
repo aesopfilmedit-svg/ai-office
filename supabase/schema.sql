@@ -22,13 +22,15 @@ as $$
 $$;
 
 -- ---------- 個人資料 ----------
--- accessory：頭上配件（0 金色耳機、1 棒球帽、2 蝴蝶結、3 毛帽、4 小芽）
+-- accessory：角色族群（0 機器人、1 小貓、2 太空人、3 小熊、4 史萊姆、5 企鵝、6 蘑菇人、7 小鳥）
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   display_name text not null check (char_length(display_name) between 1 and 20),
-  accessory smallint not null default 0 check (accessory between 0 and 4),
+  accessory smallint not null default 0 check (accessory between 0 and 7),
   created_at timestamptz not null default now()
 );
+alter table public.profiles drop constraint if exists profiles_accessory_check;
+alter table public.profiles add constraint profiles_accessory_check check (accessory between 0 and 7);
 alter table public.profiles enable row level security;
 drop policy if exists "members read profiles" on public.profiles;
 create policy "members read profiles" on public.profiles for select using (public.is_member());

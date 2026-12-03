@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { createOffice, TEAMS, KINDS, TC, ACC, OC } from './office.js';
+import { createOffice, TEAMS, KINDS, TC, FAMILIES, FICON } from './office.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -30,14 +30,15 @@ function loginScreen(msg = '') {
   };
 }
 
-/* ---------- 第一次進來：名字和配件 ---------- */
+/* ---------- 第一次進來：名字和角色族群 ---------- */
+const famPicker = (taken, cur) => FAMILIES.map((f, i) => `<label class="${taken.has(i) ? 'taken' : ''}"><input type="radio" name="acc" value="${i}" ${i === cur ? 'checked' : ''}><b class="fi">${FICON[i]}</b>${f.name}<small>${f.desc}${taken.has(i) ? '（有人用了）' : ''}</small></label>`).join('');
 async function onboarding(user) {
   const { data: profs } = await sb.from('profiles').select('accessory');
   const taken = new Set((profs || []).map((p) => p.accessory));
-  const first = [0, 1, 2, 3, 4].find((i) => !taken.has(i)) ?? 0;
-  showGate(`<p>歡迎！先決定你在辦公室裡的樣子。你的 4 個 AI 會戴同一個配件，大家一眼就認得出是你的。</p>
+  const first = FAMILIES.map((_, i) => i).find((i) => !taken.has(i)) ?? 0;
+  showGate(`<p>歡迎！先選你的角色族群。你的 4 個 AI 會是同一種造型、不同顏色，大家一眼就認得出是你的。</p>
   <form id="fProf"><input id="pName" maxlength="20" required placeholder="你的名字（顯示給同事看）">
-  <div class="accs">${ACC.map((a, i) => `<label class="${taken.has(i) ? 'taken' : ''}"><input type="radio" name="acc" value="${i}" ${i === first ? 'checked' : ''}><i style="background:${OC[i]}"></i>${a}${taken.has(i) ? '（有人用了）' : ''}</label>`).join('')}</div>
+  <div class="accs">${famPicker(taken, first)}</div>
   <button class="pri">進入辦公室</button></form><p id="pMsg"></p>`);
   $('fProf').onsubmit = async (e) => {
     e.preventDefault();
@@ -124,10 +125,10 @@ function render() {
       : t.status === 'done' ? `完成・用時 ${span(new Date(t.finished_at) - new Date(t.started_at))}`
       : t.status === 'queued' ? '排隊中' : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
     return `<li class="${t.status === 'running' ? 'run' : ''} ${t.owner === me.id ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
-    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><i style="background:${OC[prof?.accessory ?? 0]}"></i>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span></div>
+    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span></div>
     <div class="lx">${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
-  $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><i style="background:${OC[p.accessory]}"></i>${esc(p.id === me.id ? '你' : p.display_name)}：${ACC[p.accessory]}</span>`).join('');
+  $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
 }
 
 /* ---------- 派工 ---------- */
@@ -187,6 +188,19 @@ const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach((bt) 
   try { localStorage.setItem('ai-office-' + id, bt.dataset.v); } catch {}
 }));
 $('bNew').onclick = () => openNew();
+$('bFam').onclick = () => {
+  const mine = S.profiles.get(me.id)?.accessory ?? 0;
+  const taken = new Set([...S.profiles.values()].filter((p) => p.id !== me.id).map((p) => p.accessory));
+  $('famList').innerHTML = famPicker(taken, mine); $('famMsg').textContent = ''; $('dFam').showModal();
+};
+$('famCancel').onclick = () => $('dFam').close();
+$('fFam').onsubmit = async (e) => {
+  e.preventDefault();
+  const accessory = +document.querySelector('#famList input[name=acc]:checked').value;
+  const { error } = await sb.from('profiles').update({ accessory }).eq('id', me.id);
+  if (error) { $('famMsg').textContent = '儲存失敗：' + error.message + (error.message.includes('check') ? '（資料庫需要先更新，請把 README 裡「升級：角色族群」那段 SQL 執行一次）' : ''); return; }
+  const p = S.profiles.get(me.id); if (p) p.accessory = accessory; render(); $('dFam').close();
+};
 $('bPw').onclick = () => { $('pw1').value = ''; $('pw2').value = ''; $('pwMsg').textContent = ''; $('dPw').showModal(); };
 $('pwCancel').onclick = () => $('dPw').close();
 $('fPw').onsubmit = async (e) => {

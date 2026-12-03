@@ -103,3 +103,6 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);border-rad
 .err{color:#ff9a9a!important}
 .qm{gap:6px}.mc .lim{white-space:nowrap;font-size:12px}.mc .lim input{width:44px;padding:2px 4px}
 .qm button{flex:none}
+
+.accs label{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;border-color:var(--line,rgba(127,127,127,.35))}.accs label small{width:100%;font-weight:400;font-size:12px;opacity:.7}.fi{font-size:18px;line-height:1}.chip .fi{font-size:13px;margin-right:2px}#legend .fi{font-size:13px;margin-right:3px}
+.accs input[type=radio]{width:auto;padding:0;margin:0;accent-color:#e8875b}

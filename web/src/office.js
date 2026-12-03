@@ -8,7 +8,9 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
 export const TEAMS=['Claude','Gemini','GPT','Codex'],KINDS=['claude','gemini','gpt','codex'],TC=['#e8875b','#5b8def','#2fbf8f','#a07cff'];
-export const ACC=['金色耳機','藍色棒球帽','粉紅蝴蝶結','灰色毛帽','綠色小芽'],OC=['#f4c542','#2f4f9a','#ff86b4','#9ba3ad','#7bd86b'];
+import {FAMILIES,makeChar} from './chars.js';
+export {FAMILIES};
+export const FICON=['🤖','🐱','🧑‍🚀','🐻','🟢','🐧','🍄','🐤'];
 
 export function createOffice(host,ov){
 const RW=36,RD=24,WH=3.4,CX=RW/2,CZ=RD/2;
@@ -273,24 +275,8 @@ sun.target.position.copy(target);scene.add(sun,sun.target);
 const eyeM=new THREE.MeshStandardMaterial({color:'#000',emissive:'#9ff6ff',emissiveIntensity:2});
 const blobT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,2,32,32,30);r.addColorStop(0,'rgba(0,0,0,.45)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
 const blobM=new THREE.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:false});
-const accM=OC.map((c,i)=>new THREE.MeshStandardMaterial({color:c,roughness:i===0?.25:.6,metalness:i===0?.7:0}));
-function makeBot(t,n){const g=new THREE.Group(),body=new THREE.MeshStandardMaterial({color:TC[t],roughness:.35,metalness:.1}),am=accM[n];
- const a=(geo,m,x,y,z,p=g)=>add(geo,m,x,y,z,{p});
- a(new THREE.CapsuleGeometry(.23,.3,6,14),body,0,.5,0);a(rb(.22,.16,.05,.02),M.white,0,.56,.215);
- const fl=a(new THREE.SphereGeometry(.09,10,8),M.dark,-.1,.08,.03),fr=a(new THREE.SphereGeometry(.09,10,8),M.dark,.1,.08,.03);
- const head=new THREE.Group();head.position.y=1.07;g.add(head);
- a(rb(.58,.44,.48,.15),M.white,0,0,0,head);a(rb(.47,.27,.06,.07),M.black,0,0,.22,head);
- const el=a(new THREE.BoxGeometry(.07,.1,.02),eyeM,-.1,.01,.255,head),er=a(new THREE.BoxGeometry(.07,.1,.02),eyeM,.1,.01,.255,head);
- [-.3,.3].forEach(x=>{const e=a(new THREE.CylinderGeometry(n===0?.12:.07,n===0?.12:.07,n===0?.1:.06,14),n===0?am:body,x,0,0,head);e.rotation.z=Math.PI/2});
- if(n===0){const band=a(new THREE.TorusGeometry(.33,.04,8,24,Math.PI),am,0,.03,0,head);
-  a(new THREE.CylinderGeometry(.015,.015,.2,6),M.dark,0,.32,0,head);a(new THREE.SphereGeometry(.06,10,8),new THREE.MeshStandardMaterial({color:'#000',emissive:'#ffcc33',emissiveIntensity:3}),0,.44,0,head)}
- if(n===1){const c=a(new THREE.SphereGeometry(.31,18,8,0,Math.PI*2,0,Math.PI/2),am,0,.15,0,head);c.scale.y=.6;a(new THREE.BoxGeometry(.4,.03,.26),am,0,.16,.32,head)}
- if(n===2){[-1,1].forEach(s=>{const k=a(new THREE.ConeGeometry(.1,.2,10),am,s*.1+.12,.3,0,head);k.rotation.z=s*Math.PI/2});a(new THREE.SphereGeometry(.05,8,6),am,.12,.3,0,head)}
- if(n===3){const c=a(new THREE.SphereGeometry(.32,18,10,0,Math.PI*2,0,Math.PI/2),am,0,.1,0,head);c.scale.y=.85;a(new THREE.TorusGeometry(.3,.04,6,20),am,0,.12,0,head).rotation.x=Math.PI/2;a(new THREE.SphereGeometry(.08,10,8),M.white,0,.4,0,head)}
- if(n===4){a(new THREE.CylinderGeometry(.015,.02,.16,6),am,0,.3,0,head);[-1,1].forEach(s=>{const l=a(new THREE.SphereGeometry(.09,10,6),am,s*.09,.4,0,head);l.scale.set(1,.45,.6);l.rotation.z=-s*.5})}
- const arms=[-1,1].map(s=>{const p=new THREE.Group();p.position.set(s*.29,.72,.02);g.add(p);a(new THREE.CapsuleGeometry(.06,.18,4,8),body,0,-.14,0,p);return p});
- const sh=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),blobM);sh.rotation.x=-Math.PI/2;sh.position.y=.012;scene.add(sh);
- scene.add(g);return{g,head,arms,eyes:[el,er],feet:[fl,fr],sh}}
+
+function makeBot(t,n){const c=makeChar((FAMILIES[n]||FAMILIES[0]).id,TC[t]);const sh=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),blobM);sh.rotation.x=-Math.PI/2;sh.position.y=.012;scene.add(sh);scene.add(c.g);return{g:c.g,head:c.head,arms:c.arms,eyes:c.eyes,feet:c.feet,tail:c.tail,float:c.float,sh}}
 
 /* ---------- places ---------- */
 const SP=[];const sp=(x,z,ry,access,o={})=>SP.push({x,z,ry,access,y:0,...o});
@@ -361,7 +347,7 @@ function step(dt){now+=dt;
 function animBots(t){
  for(const s of seats)s.screen.material=M.screenOff;
  for(const b of list()){const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
- if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;g.position.set(b.x,y,b.z);
+ if(b.float)y+=.08+Math.sin(t*2.4+b.seat.x)*.05;else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
  const ph=t*10+b.seat.x,sw=walk?Math.sin(ph)*.6:0,talking=b.msg!=null;
  if(typing){b.arms.forEach((a,i)=>a.rotation.x=-1.2+Math.sin(t*22+i*1.7)*.18);b.head.rotation.x=.12+Math.sin(t*2)*.03}

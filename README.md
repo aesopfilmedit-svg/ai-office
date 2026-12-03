@@ -100,3 +100,12 @@ cp .env.example .env.local   # 填入 Supabase 網址和 anon key
 npm install
 npm run dev
 ```
+
+## 升級：角色族群（已經架好的人做一次）
+
+到 Supabase **SQL Editor** 執行：
+
+```sql
+alter table public.profiles drop constraint if exists profiles_accessory_check;
+alter table public.profiles add constraint profiles_accessory_check check (accessory between 0 and 7);
+```
