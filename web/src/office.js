@@ -183,7 +183,7 @@ B(3.1,1.85,.08,'wood',18.2,1.0,.05);B(3.1,.05,.18,'wood',18.2,1.0,.12);const boa
 add(new THREE.PlaneGeometry(2.85,1.6),boardM,18.2,1.925,.1,{cast:false});
 // work area: two rows of roomy private workstations (Claude row, Codex row)
 // each: wide desk, curved monitor, executive chair, fabric privacy screens with frosted glass tops
-const ROWS=[{team:0,cz:2.5,aisle:5.1},{team:3,cz:8.6,aisle:11.3}],SX=[20,23.2,26.4,29.6,32.8];
+const ROWS=[{team:0,cz:3.2,aisle:4.5},{team:3,cz:9.4,aisle:10.7}],SX=[20,23.2,26.4,29.6,32.8];
 const seats={},deskLamps=[],PODS=[];
 mat('fab','#a9a397',{r:.95});mat('fabTrim','#9a7b55',{r:.35,m:.4});
 const curveGeo=(r,h,th)=>new THREE.CylinderGeometry(r,r,h,28,1,true,-th/2,th);
@@ -194,25 +194,25 @@ function execChair(x,z,ry){const g=new THREE.Group();g.position.set(x,0,z);g.rot
  const back=P(rb(.62,.82,.14,.07),'chair',0,1.02,-.3);back.rotation.x=-.1;
  const hd=P(rb(.4,.2,.12,.05),'chair',0,1.53,-.36);hd.rotation.x=-.12;
  [-1,1].forEach(e=>{P(new THREE.BoxGeometry(.05,.24,.05),'metal',e*.33,.7,.02);P(rb(.1,.05,.36,.02),'black',e*.33,.84,.02)});return g}
-ROWS.forEach(({team,cz,aisle})=>{const dz=cz+1.1;PODS[team]=[18.2,dz];seats[team]=[];
+ROWS.forEach(({team,cz,aisle})=>{const dz=cz-1.15,bz=dz-.62;PODS[team]=[18.2,dz];seats[team]=[];
  // back screen behind the chairs, the full row long
- B(16.2,.9,.07,'fab',26.4,.04,cz-1.15,{r:.02});B(16.2,.42,.04,'glass',26.4,.94,cz-1.15,{cast:false,r:.01});B(16.24,.04,.09,'fabTrim',26.4,1.36,cz-1.15,{r:.01});
+ B(16.2,.9,.07,'fab',26.4,.04,bz,{r:.02});B(16.2,.42,.04,'glass',26.4,.94,bz,{cast:false,r:.01});B(16.24,.04,.09,'fabTrim',26.4,1.36,bz,{r:.01});
  SX.forEach((x,i)=>{
   // side screens between stations
-  [-1,1].forEach(e=>{if(e<0&&i>0)return;const px=x+e*1.6,len=1.75,mz=cz-1.15+len/2;B(.07,.9,len,'fab',px,.04,mz,{r:.02});B(.04,.42,len,'glass',px,.94,mz,{cast:false,r:.01});B(.09,.04,len+.02,'fabTrim',px,1.36,mz,{r:.01})});
+  [-1,1].forEach(e=>{if(e<0&&i>0)return;const px=x+e*1.6,len=1.45,mz=bz+len/2;B(.07,.9,len,'fab',px,.04,mz,{r:.02});B(.04,.42,len,'glass',px,.94,mz,{cast:false,r:.01});B(.09,.04,len+.02,'fabTrim',px,1.36,mz,{r:.01})});
   // desk: thick top, panel legs, modesty panel
-  B(2.5,.07,1.05,'desk',x,.72,dz,{r:.02});[-1,1].forEach(e=>B(.07,.72,.95,'deskLeg',x+e*1.18,0,dz,{r:.01}));B(2.3,.42,.04,'deskLeg',x,.24,dz+.45,{r:.01});
+  B(2.5,.07,1.05,'desk',x,.72,dz,{r:.02});[-1,1].forEach(e=>B(.07,.72,.95,'deskLeg',x+e*1.18,0,dz,{r:.01}));
   // curved ultrawide monitor facing the chair
-  const R=1.25,mz=dz+.3,cZ=mz-R;
-  add(curveGeo(R+.012,.46,.78),'black',x,1.2,cZ,{});
-  const sc=add(curveGeo(R,.42,.74),M.screenOff,x,1.2,cZ,{cast:false});
-  cyl(.03,.03,.3,'metal',x,.79,mz+.06,{seg:8});B(.34,.02,.2,'metal',x,.79,mz+.06,{r:.01});
+  const R=1.25,mz=dz-.28,cZ=mz+R;
+  add(curveGeo(R+.012,.46,.78),'black',x,1.2,cZ,{}).rotation.y=Math.PI;
+  const sc=add(curveGeo(R,.42,.74),M.screenOff,x,1.2,cZ,{cast:false});sc.rotation.y=Math.PI;
+  cyl(.03,.03,.3,'metal',x,.79,mz-.06,{seg:8});B(.34,.02,.2,'metal',x,.79,mz-.06,{r:.01});
   // keyboard, mouse, lamp, little things
-  B(.62,.025,.18,'dark',x-.05,.79,dz-.18,{r:.01});B(.07,.03,.11,'dark',x+.42,.79,dz-.16,{r:.015});
-  const lx=x+1.0;cyl(.09,.11,.03,'brass',lx,.79,dz+.2,{seg:14});cyl(.012,.012,.42,'brass',lx,.79,dz+.2,{seg:6});add(new THREE.CylinderGeometry(.06,.15,.14,16,1,true),M.bulb,lx,1.25,dz+.2,{cast:false});deskLamps.push([lx,dz+.2]);
-  if(i%2)cyl(.1,.08,.18,'pot',x-1.0,.79,dz+.25,{seg:12}),add(new THREE.IcosahedronGeometry(.17,0),'leaf',x-1.0,1.06,dz+.25);else cyl(.045,.04,.11,pick(['white','beanB','ceramic']),x-.85,.79,dz-.1,{seg:10});
-  execChair(x,cz,0);
-  seats[team].push({x,z:cz,y:.32,ry:0,sit:1,pod:team,screen:sc,access:[[16.6,aisle],[x-1.36,aisle],[x-1.36,cz+.35],[x,cz+.35]]})});
+  B(.62,.025,.18,'dark',x-.05,.79,dz+.2,{r:.01});B(.07,.03,.11,'dark',x+.42,.79,dz+.18,{r:.015});
+  const lx=x+1.0;cyl(.09,.11,.03,'brass',lx,.79,dz-.2,{seg:14});cyl(.012,.012,.42,'brass',lx,.79,dz-.2,{seg:6});add(new THREE.CylinderGeometry(.06,.15,.14,16,1,true),M.bulb,lx,1.25,dz-.2,{cast:false});deskLamps.push([lx,dz-.2]);
+  if(i%2)cyl(.1,.08,.18,'pot',x-1.0,.79,dz-.25,{seg:12}),add(new THREE.IcosahedronGeometry(.17,0),'leaf',x-1.0,1.06,dz-.25);else cyl(.045,.04,.11,pick(['white','beanB','ceramic']),x-.85,.79,dz+.1,{seg:10});
+  execChair(x,cz,Math.PI);
+  seats[team].push({x,z:cz,y:.32,ry:Math.PI,sit:1,pod:team,screen:sc,access:[[16.6,aisle],[x,aisle]]})});
  B(.4,.025,.12,LED[team],18.9,.79,dz,{cast:false,r:.01})});
 M.screenOn.side=M.screenOff.side=THREE.DoubleSide;
 const allSeats=Object.values(seats).flat();
