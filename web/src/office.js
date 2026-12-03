@@ -78,7 +78,7 @@ function chair(x,z,ry){const g=new THREE.Group();g.position.set(x,0,z);g.rotatio
  add(rb(.5,.09,.5,.04),'chair',0,.47,0,{p:g});add(rb(.5,.5,.07,.03),'chair',0,.78,-.24,{p:g});add(new THREE.CylinderGeometry(.03,.03,.42,8),'metal',0,.22,0,{p:g});add(new THREE.CylinderGeometry(.25,.25,.03,12),'black',0,.03,0,{p:g});return g}
 // kitchen
 B(6.4,.9,.65,'kitchen',12.2,0,.35);B(6.5,.05,.7,'kitchenTop',12.2,.9,.37,{r:.01});B(6.4,.8,.4,'kitchen',12.2,2.1,.22);
-B(.95,2.1,.75,'white',15.95,0,.4);B(.5,.5,.35,'black',9.8,.95,.25);B(.7,.03,.05,'bulb',12.2,1.95,.3,{cast:false});
+B(.95,2.1,.75,'white',8.45,0,.4);B(.5,.5,.35,'black',9.8,.95,.25);B(.7,.03,.05,'bulb',12.2,1.95,.3,{cast:false});
 B(.25,.18,.2,'white',10.6,.95,.3);B(.3,.4,.3,'leaf2',13.6,.95,.3,{r:.12});
 B(4.2,.95,1.1,'kitchen',12.2,0,3.2,{r:.05});B(4.4,.05,1.25,'kitchenTop',12.2,.95,3.2,{r:.02});
 const STOOL=[10.8,12.2,13.6];STOOL.forEach(x=>{cyl(.22,.22,.06,'wood',x,.72,4.25);cyl(.03,.03,.72,'metal',x,0,4.25,{seg:8});cyl(.2,.2,.02,'metal',x,0,4.25)});
@@ -86,22 +86,36 @@ const STOOL=[10.8,12.2,13.6];STOOL.forEach(x=>{cyl(.22,.22,.06,'wood',x,.72,4.25
 const boardC=document.createElement('canvas');boardC.width=1024;boardC.height=512;const boardT=new THREE.CanvasTexture(boardC);boardT.colorSpace=THREE.SRGBColorSpace;
 B(3,1.75,.08,'black',18.2,1.05,.05);const boardM=new THREE.MeshStandardMaterial({color:'#000',emissive:'#fff',emissiveMap:boardT,emissiveIntensity:1});
 add(new THREE.PlaneGeometry(2.85,1.6),boardM,18.2,1.925,.1,{cast:false});
-// pods
-const PODS=[[23.2,5],[31.2,5],[23.2,11.8],[31.2,11.8]],seats=[],screens=[];
-PODS.forEach(([cx,cz],p)=>{
- B(6,.015,4.3,'podRug',cx,0,cz,{cast:false,r:.005});
- for(const [w,d,x,z] of [[6,.06,cx,cz-2.15],[6,.06,cx,cz+2.15],[.06,4.3,cx-3,cz],[.06,4.3,cx+3,cz]])B(w,.02,d,LED[p],x,.015,z,{cast:false,r:.005});
- B(4.6,.38,.05,'glass',cx,.76,cz,{cast:false,r:.01});B(4.6,.05,.07,LED[p],cx,1.14,cz,{cast:false,r:.01});
- [-1.5,0,1.5].forEach((dx,i)=>[-1,1].forEach(side=>{const x=cx+dx,dz=side*.42;
-  B(1.42,.05,.76,'desk',x,.71,cz+dz,{r:.02});B(.05,.71,.7,'deskLeg',x-.66,0,cz+dz);B(.05,.71,.7,'deskLeg',x+.66,0,cz+dz);
-  const n=side<0?i:3+i;if(n>4){add(rb(.3,.3,.3,.12),'pot',x,.86,cz+dz);add(new THREE.IcosahedronGeometry(.32,0),'leaf',x,1.28,cz+dz).material=M.leaf;B(.35,.28,.28,'white',x+.45,.76,cz+dz);return}
-  const fz=cz+side*.12;add(new THREE.BoxGeometry(.06,.25,.06),'black',x,.88,fz);B(.68,.42,.04,'black',x,.98,fz,{r:.015});
-  const sc=add(new THREE.PlaneGeometry(.62,.36),M.screenOff,x,1.19,fz-side*.025,{cast:false});sc.rotation.y=side<0?Math.PI:0;screens.push(sc);
-  B(.45,.02,.15,'white',x,.76,cz+side*.62);if(Math.random()<.5)cyl(.04,.04,.1,pick(['white','beanA','beanB']),x+.5,.76,cz+side*.6);
-  const chz=cz+side*1.18;chair(x,chz,side<0?0:Math.PI);
-  seats.push({x,z:chz,y:.22,ry:side<0?0:Math.PI,sit:1,pod:p,screen:sc,
-   access:p<2?(side<0?[[17.5,2.3],[x,2.3]]:[[17.5,8.4],[x,8.4]]):(side<0?[[17.5,8.4],[x,8.4]]:[[17.5,15],[x,15]])})}))});
+// work area: two long benches, 5 roomy desks per team, clear aisles
+const DX=[19.4,22.6,25.8,29,32.2],BENCH=[4.4,10.8],seats=[],screens=[];
+const PODS=[[33.9,BENCH[0]-1.5],[33.9,BENCH[0]+1.5],[33.9,BENCH[1]-1.5],[33.9,BENCH[1]+1.5]];
+function officeChair(x,z,ry){const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+ add(rb(.62,.1,.6,.05),'chair',0,.48,0,{p:g});add(rb(.6,.66,.08,.04),'chair',0,.86,-.3,{p:g});add(rb(.5,.16,.06,.03),'chair',0,1.22,-.31,{p:g});
+ [-1,1].forEach(s=>{add(rb(.05,.04,.36,.02),'black',s*.32,.68,-.02,{p:g});add(new THREE.BoxGeometry(.03,.18,.03),'black',s*.32,.58,-.12,{p:g})});
+ add(new THREE.CylinderGeometry(.035,.035,.4,8),'metal',0,.24,0,{p:g});
+ for(let i=0;i<5;i++){const l=add(new THREE.BoxGeometry(.05,.03,.32),'black',Math.sin(i*1.2566)*.16,.05,Math.cos(i*1.2566)*.16,{p:g});l.rotation.y=i*1.2566}return g}
+B(18.2,.012,13.6,'meetFloor',26.5,0,7.5,{cast:false,r:.004});
+BENCH.forEach((bz,bi)=>{
+ B(15.4,.42,.05,'glass',25.8,.76,bz,{cast:false,r:.01});
+ [-1,1].forEach(side=>{const team=bi*2+(side<0?0:1);B(15.4,.04,.03,LED[team],25.8,1.17,bz+side*.03,{cast:false,r:.005});
+  DX.forEach((x,i)=>{const dz=bz+side*.43;
+   B(2.3,.05,.84,'desk',x,.72,dz,{r:.02});[-1,1].forEach(e=>B(.05,.72,.78,'deskLeg',x+e*1.1,0,dz));
+   B(.42,.6,.62,'kitchen',x+.8,0,dz+side*.02,{r:.02});B(.02,.01,.2,'metal',x+.8,.45,dz+side*.33,{cast:false,r:.003});
+   const fz=bz+side*.13;add(new THREE.BoxGeometry(.08,.22,.06),'black',x-.1,.86,fz);B(.3,.02,.2,'black',x-.1,.77,fz);B(.96,.5,.04,'black',x-.1,.97,fz,{r:.015});
+   const sc=add(new THREE.PlaneGeometry(.9,.44),M.screenOff,x-.1,1.22,fz+side*.025,{cast:false});sc.rotation.y=side<0?Math.PI:0;screens.push(sc);
+   B(.5,.02,.16,'white',x-.1,.77,bz+side*.58);B(.08,.02,.12,'white',x+.32,.77,bz+side*.6);
+   if(i%2===0)cyl(.045,.04,.11,pick(['white','beanA','beanB']),x+.62,.77,bz+side*.55);else{cyl(.09,.11,.12,'pot',x+.66,.77,bz+side*.25);add(new THREE.IcosahedronGeometry(.13,0),'leaf',x+.66,.97,bz+side*.25)}
+   const chz=bz+side*1.5;officeChair(x,chz,side<0?0:Math.PI);
+   const acc=bi===0?(side<0?[[16.6,1.7],[x,1.7]]:[[16.6,7.6],[x,7.6]]):(side<0?[[16.6,7.6],[x,7.6]]:[[16.6,13.7],[x,13.7]]);
+   seats.push({x,z:chz,y:.24,ry:side<0?0:Math.PI,sit:1,pod:team,screen:sc,access:acc})})})});
 seats.sort((a,b)=>a.pod-b.pod);
+for(let x=18.2;x<34.5;x+=4.1){B(3.9,.62,.42,'deskLeg',x+1.95,0,14.5,{r:.03});B(3.8,.08,.34,'leaf2',x+1.95,.62,14.5,{r:.03});for(let k=0;k<5;k++)add(new THREE.IcosahedronGeometry(.17,0),k%2?'leaf':'leaf2',x+.35+k*.8,.8,14.5)}
+// low credenza under the windows + printer corner + cabinets
+B(15.4,.62,.5,'kitchen',27.8,0,.4,{r:.02});B(15.5,.04,.56,'kitchenTop',27.8,.62,.4,{r:.01});
+for(let x=21;x<35;x+=2.2){B(.2,.26,.3,pick(['beanA','ppTable','white','arcA']),x,.66,.4,{r:.01});B(.2,.22,.3,pick(['white','leaf2','beanB']),x+.24,.66,.4,{r:.01})}
+[[22.5,.4],[29.5,.4],[34.4,.4]].forEach(([x,z])=>{cyl(.13,.11,.2,'pot',x,.66,z);add(new THREE.IcosahedronGeometry(.2,0),'leaf2',x,.98,z)});
+B(.9,1.1,.7,'white',35.3,0,7.6,{r:.04});B(.8,.08,.5,'dark',35.3,1.1,7.6,{r:.02});B(.5,.02,.35,'white',35.3,1.19,7.6,{cast:false});
+B(.5,1.3,1.6,'deskLeg',35.5,0,3.4,{r:.02});B(.5,1.3,1.6,'deskLeg',35.5,0,11.6,{r:.02});
 // lounge
 B(11,.02,10,'rugLounge',6.8,0,17.6,{cast:false,r:.01});
 const sofa=(x,z,w,d,ry)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);add(rb(w,.42,d,.1),'sofa',0,.21,0,{p:g});add(rb(w,.55,.28,.1),'sofa',0,.55,-d/2+.14,{p:g});
@@ -116,6 +130,11 @@ B(.06,.9,1.3,'wood',.06,1.4,2.2);B(.03,.76,1.16,'leaf2',.1,1.47,2.2,{cast:false}
 cyl(.025,.025,1.6,'black',6.6,0,1.1,{seg:8});add(new THREE.CylinderGeometry(.18,.28,.32,20,1,true),M.bulb,6.6,1.7,1.1,{cast:false});
 B(.45,2.4,3.4,'shelf',.35,0,12.2);for(let s=0;s<4;s++){B(.42,.04,3.3,'wood',.38,.5+s*.55,12.2,{r:.005});let z=10.6;while(z<13.7){const w=rnd(.06,.14),h=rnd(.28,.44);B(.3,h,w,pick(['beanA','beanB','arcA','ppTable','white','leaf2']),.4,.54+s*.55,z+w/2,{r:.005});z+=w+.01}}
 B(.06,1.1,1.5,'wood',.06,1.3,19.5);B(.03,.95,1.35,'arcB',.1,1.37,19.5,{cast:false});B(.06,.8,1.1,'wood',.06,1.45,21.6);B(.03,.66,.96,'ppTable',.1,1.52,21.6,{cast:false});
+// standing table, printer, coat rack, entrance mat
+B(3.8,.05,.9,'desk',10.8,1.05,7.75,{r:.02});[[9.2],[12.4]].forEach(([x])=>{B(.08,1.05,.08,'deskLeg',x,0,7.5);B(.08,1.05,.08,'deskLeg',x,0,8)});B(.5,.02,.3,'white',10.2,1.1,7.7);cyl(.04,.04,.1,'beanB',11.6,1.1,7.7);
+B(.8,.95,.6,'white',.55,0,6.3,{r:.04});B(.7,.08,.45,'dark',.55,.95,6.3,{r:.02});B(.5,.5,.4,'deskLeg',.55,0,5.6);
+cyl(.025,.025,1.8,'black',.5,0,10.1,{seg:8});cyl(.25,.25,.03,'black',.5,0,10.1);[[0,.2],[1.6,.25],[3.2,.2]].forEach(([a,r])=>{const k=add(new THREE.BoxGeometry(.04,.04,.25),'black',.5+Math.sin(a)*.1,1.72,10.1+Math.cos(a)*.1);k.rotation.y=a});add(rb(.35,.6,.25,.1),'beanB',.62,1.3,10.1);
+B(1.6,.015,1.2,'rugLounge',.9,0,8.4,{cast:false,r:.005});
 // door
 B(.1,2.3,1.3,'wood',.07,0,8.4);cyl(.03,.03,.12,'metal',.15,1.05,8.95);
 // floor lamp
@@ -129,11 +148,14 @@ const bean=(x,z,m)=>{const s=add(new THREE.SphereGeometry(.5,20,14),m,x,.3,z);s.
 B(1.3,.85,.7,'wood',34,0,21.2,{r:.03});B(1.2,.04,.6,'ppTable',34,.85,21.2,{cast:false,r:.01});
 // plants
 function plant(x,z,s=1){cyl(.26*s,.2*s,.45*s,'pot',x,0,z);const lm=[M.leaf,M.leaf2];for(let i=0;i<6;i++){const l=add(new THREE.IcosahedronGeometry(rnd(.22,.34)*s,0),lm[i%2],x+rnd(-.25,.25)*s,(.6+rnd(0,.75))*s,z+rnd(-.25,.25)*s);l.rotation.set(rnd(0,3),rnd(0,3),0)}}
-[[16.9,1.9,1.3],[35.4,.7,1.4],[7.3,.6,1.1],[.8,.8,1.6],[7.4,5,1.2],[.7,9.9,1.2],[.7,23.2,1.3],[13.7,10.6,1.2],[35.4,15,1.3],[19.2,23.2,1.2],[35.4,23.2,1.1],[17.2,13.5,1],[9.2,10.3,1]].forEach(([x,z,s])=>plant(x,z,s));
+[[.8,.8,1.6],[7.3,.6,1.1],[.7,23.2,1.3],[16.4,23.2,1.1],[19.6,23.2,1.2],[35.4,23.2,1.1],[35.4,14.2,1.4],[35.4,.9,1.3]].forEach(([x,z,s])=>plant(x,z,s));
 // pendant lamps + lights
-const lights=[],LP=[[6.6,17.6],[2.6,13.5],[11.5,3.2],[13,3.2],[3.9,2.6],[23.2,5],[31.2,5],[23.2,11.8],[31.2,11.8],[24.2,19.6],[31,20.5]];
+const lights=[],LP=[[6.6,17.6],[2.6,13.5],[11.5,3.2],[13,3.2],[3.9,2.6],[24.2,19.6],[31,20.5]];
 LP.forEach(([x,z],i)=>{const y=i<5?2.55:2.7;cyl(.008,.008,WH+.6-y,'black',x,y+.2,z,{seg:4,cast:false});const sh=add(new THREE.SphereGeometry(.26,20,10,0,Math.PI*2,0,Math.PI/2),'black',x,y,z,{cast:false});sh.material=M.dark;
- add(new THREE.SphereGeometry(.1,12,8),M.bulb,x,y-.02,z,{cast:false});const l=new THREE.PointLight('#ffc98a',10,14,1.6);l.position.set(x,y-.25,z);l.userData.k=i>=5&&i<9?.45:i===4?.6:1;scene.add(l);lights.push(l)});
+ add(new THREE.SphereGeometry(.1,12,8),M.bulb,x,y-.02,z,{cast:false});const l=new THREE.PointLight('#ffc98a',10,14,1.6);l.position.set(x,y-.25,z);l.userData.k=i===4?.6:1;scene.add(l);lights.push(l)});
+BENCH.forEach(bz=>[[21],[25.8],[30.6]].forEach(([x])=>{const y=2.75;[-2,2].forEach(e=>cyl(.006,.006,WH+.6-y,'black',x+e,y+.1,bz,{seg:4,cast:false}));
+ B(4.6,.07,.32,'dark',x,y,bz,{cast:false,r:.03});B(4.4,.02,.2,'bulb',x,y-.015,bz,{cast:false,r:.005});
+ const l=new THREE.PointLight('#ffe2b8',10,10,1.6);l.position.set(x,y-.4,bz);l.userData.k=.35;scene.add(l);lights.push(l)}));
 // lighting
 const hemi=new THREE.HemisphereLight('#fff','#444',1);scene.add(hemi);
 const sun=new THREE.DirectionalLight('#fff',3);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);const sc_=sun.shadow.camera;sc_.left=-28;sc_.right=28;sc_.top=28;sc_.bottom=-28;sc_.near=1;sc_.far=120;sun.shadow.bias=-.0004;sun.shadow.normalBias=.03;sun.shadow.radius=4;
@@ -163,17 +185,17 @@ function makeBot(t,n){const g=new THREE.Group(),body=new THREE.MeshStandardMater
 
 /* ---------- places ---------- */
 const SP=[];const sp=(x,z,ry,access,o={})=>SP.push({x,z,ry,access,y:0,...o});
-sp(9.8,1.15,Math.PI,[[17.5,1.6],[9.8,1.6]],{where:'茶水間'});sp(15.95,1.3,Math.PI,[[17.5,1.6],[15.95,1.6]],{where:'茶水間'});
-STOOL.forEach(x=>sp(x,4.25,Math.PI,[[17.5,5.4],[x,5.4]],{y:.32,sit:1,where:'八卦吧台'}));
-sp(2.75,3.1,Math.PI/2,[[17.5,5.4],[2.75,5.4]],{y:.05,sit:1,where:'閱讀角'});sp(5.2,1.75,0,[[17.5,5.4],[6.2,5.4],[6.2,2.6],[5.2,2.6]],{y:.05,sit:1,where:'閱讀角'});
-[4.2,5.4,6.6,7.8,9].forEach((x,i)=>sp(x,21.45,Math.PI,[[17.5,19.6],[x,19.6]],{y:.05,sit:1,sofa:'L',si:i,where:'沙發'}));
-[15.5,16.7,17.9].forEach((z,i)=>sp(2.35,z,Math.PI/2,[[17.5,19.6],[3.7,19.6],[3.7,z]],{y:.05,sit:1,sofa:'S',si:i,where:'沙發'}));
-sp(11.05,16.4,-Math.PI/2,[[17.5,16.4]],{y:.05,sit:1,where:'休息區'});sp(12.7,19.2,-Math.PI/2,[[17.5,19.2]],{y:.12,sit:1,where:'懶骨頭'});
-sp(8.8,13.2,-Math.PI/2,[[17.5,13.2]],{where:'休息區'});sp(7.6,13.2,Math.PI/2,[[17.5,12.6],[7.6,12.6]],{where:'休息區'});
-sp(22.3,19.6,Math.PI/2,[[17.5,15],[22.3,15]],{where:'桌球'});sp(26.1,19.6,-Math.PI/2,[[17.5,15],[26.1,15]],{where:'桌球'});
-sp(30,17.9,Math.PI,[[17.5,15],[30,15]],{where:'街機'});sp(31.3,17.9,Math.PI,[[17.5,15],[31.3,15]],{where:'街機'});
-sp(29.4,22.2,Math.PI,[[17.5,15],[28.5,15],[28.5,21],[29.4,21]],{y:.1,sit:1,where:'懶骨頭'});sp(31,22.3,Math.PI,[[17.5,15],[32.2,15],[32.2,21],[31,21]],{y:.1,sit:1,where:'懶骨頭'});
-sp(34,20.5,Math.PI,[[17.5,15],[34,15]],{where:'手足球'});sp(34,21.95,0,[[17.5,15],[35.3,15],[35.3,22.6],[34,22.6]],{where:'手足球'});
+sp(9.8,1.15,Math.PI,[[16.6,1.6],[9.8,1.6]],{where:'茶水間'});sp(15,1.3,Math.PI,[[16.6,1.7],[15,1.7]],{where:'茶水間'});
+STOOL.forEach(x=>sp(x,4.25,Math.PI,[[16.6,5.4],[x,5.4]],{y:.32,sit:1,where:'八卦吧台'}));
+sp(2.75,3.1,Math.PI/2,[[16.6,5.4],[2.75,5.4]],{y:.05,sit:1,where:'閱讀角'});sp(5.2,1.75,0,[[16.6,5.4],[6.2,5.4],[6.2,2.6],[5.2,2.6]],{y:.05,sit:1,where:'閱讀角'});
+[4.2,5.4,6.6,7.8,9].forEach((x,i)=>sp(x,21.45,Math.PI,[[16.6,19.6],[x,19.6]],{y:.05,sit:1,sofa:'L',si:i,where:'沙發'}));
+[15.5,16.7,17.9].forEach((z,i)=>sp(2.35,z,Math.PI/2,[[16.6,19.6],[3.7,19.6],[3.7,z]],{y:.05,sit:1,sofa:'S',si:i,where:'沙發'}));
+sp(11.05,16.4,-Math.PI/2,[[16.6,16.4]],{y:.05,sit:1,where:'休息區'});sp(12.7,19.2,-Math.PI/2,[[16.6,19.2]],{y:.12,sit:1,where:'懶骨頭'});
+sp(9.4,8.5,Math.PI,[[16.6,9.3],[9.4,9.3]],{where:'站立桌'});sp(10.8,8.5,Math.PI,[[16.6,9.3],[10.8,9.3]],{where:'站立桌'});sp(12.2,8.5,Math.PI,[[16.6,9.3],[12.2,9.3]],{where:'站立桌'});
+sp(22.3,19.6,Math.PI/2,[[16.6,15],[22.3,15]],{where:'桌球'});sp(26.1,19.6,-Math.PI/2,[[16.6,15],[26.1,15]],{where:'桌球'});
+sp(30,17.9,Math.PI,[[16.6,15],[30,15]],{where:'街機'});sp(31.3,17.9,Math.PI,[[16.6,15],[31.3,15]],{where:'街機'});
+sp(29.4,22.2,Math.PI,[[16.6,15],[28.5,15],[28.5,21],[29.4,21]],{y:.1,sit:1,where:'懶骨頭'});sp(31,22.3,Math.PI,[[16.6,15],[32.2,15],[32.2,21],[31,21]],{y:.1,sit:1,where:'懶骨頭'});
+sp(34,20.5,Math.PI,[[16.6,15],[34,15]],{where:'手足球'});sp(34,21.95,0,[[16.6,15],[35.3,15],[35.3,22.6],[34,22.6]],{where:'手足球'});
 for(const s of [...SP,...seats])s.access=[...s.access.map(([x,z])=>({x,z})),{x:s.x,z:s.z}];
 
 /* ---------- live bots (driven by real data) ---------- */
@@ -266,12 +288,12 @@ function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;
 const ro=new ResizeObserver(resize);ro.observe(host);
 function setView(v){view=v;cam.zoom=1;controls.target.copy(target);cam.position.copy(target).add(v==='top'?new THREE.Vector3(0,60,.01):ISO);cam.lookAt(target);resize();controls.update()}
 const tags=TEAMS.map((n,p)=>{const e=document.createElement('div');e.className='tag';e.style.background=TC[p];e.textContent=n+' 組';ov.append(e);return e});
-const ZN=[['閱讀角',4,3.2],['茶水間・八卦吧台',12.2,5.6],['派工看板',18.2,1.4],['休息區',6.6,15],['遊戲區',27,17.8],['入口',.9,8.4]].map(([n,x,z])=>{const e=document.createElement('div');e.className='zn';e.textContent=n;ov.append(e);return{e,x,z}});
+const ZN=[['閱讀角',4,3.2],['茶水間・八卦吧台',12.2,5.6],['派工看板',18.2,1.4],['工作區',26,13.9],['站立桌',10.8,6.6],['休息區',6.6,14.6],['遊戲區',27,17.8],['入口',.9,8.4]].map(([n,x,z])=>{const e=document.createElement('div');e.className='zn';e.textContent=n;ov.append(e);return{e,x,z}});
 const v3=new THREE.Vector3();
 function proj(x,y,z){v3.set(x,y,z).project(cam);return[(v3.x+1)/2*host.clientWidth,(1-v3.y)/2*host.clientHeight]}
 const mins=ms=>{const m=Math.floor(ms/60000);return m<1?'剛開始':m<60?m+' 分':Math.floor(m/60)+' 時 '+(m%60)+' 分'};
 function overlay(){
- PODS.forEach(([cx,cz],p)=>{const [x,y]=proj(cx-2.9,0,cz+2.15);tags[p].style.transform=`translate(${x}px,${y}px)`});
+ PODS.forEach(([cx,cz],p)=>{const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
  for(const b of list()){const [x,y]=proj(b.x,b.y+(view==='top'?.6:1.68),b.z);
   if(b.msg)b.bub.style.transform=`translate(${x}px,${y-4}px) translate(-50%,-100%)`;
