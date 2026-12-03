@@ -1,0 +1,182 @@
+// Outdoor diorama: floating island with a winding river, wooden work deck,
+// campfire with lying logs, open-air bar and a campsite.
+// Exports buildNature(scene) -> helpers used by office.js (walk height, water, seats, mood).
+import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+export function buildNature(scene){
+let seed=3;const R=()=>(seed=(seed*9301+49297)%233280)/233280;const rnd=(a,b)=>a+R()*(b-a);
+const M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:o.r??.8,metalness:o.m??0,flatShading:o.f??false,...(o.x||{})});
+const add=(g,m,x,y,z,o={})=>{const me=new THREE.Mesh(g,m);me.position.set(x,y,z);me.castShadow=o.cast!==false;me.receiveShadow=true;if(o.ry)me.rotation.y=o.ry;if(o.nonav)me.userData.nonav=1;(o.p||scene).add(me);return me};
+const gc={};const rb=(w,h,d,rr=.04)=>{const k=[w,h,d,rr]+'';return gc[k]||(gc[k]=new RoundedBoxGeometry(w,h,d,2,Math.min(rr,w/2-.001,h/2-.001,d/2-.001)))};
+const B=(w,h,d,m,x,y,z,o={})=>add(rb(w,h,d,o.r??.03),m,x,y+h/2,z,o);
+const cyl=(a,b,h,m,x,y,z,seg=16,o={})=>add(new THREE.CylinderGeometry(a,b,h,seg),m,x,y+h/2,z,o);
+const jitter=(geo,amt)=>{geo=geo.index?geo.toNonIndexed():geo;const P=geo.attributes.position,map=new Map(),v=new THREE.Vector3();
+ for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const k=v.x.toFixed(3)+','+v.y.toFixed(3)+','+v.z.toFixed(3);if(!map.has(k))map.set(k,[rnd(-amt,amt),rnd(-amt,amt),rnd(-amt,amt)]);const d=map.get(k);P.setXYZ(i,v.x+d[0],v.y+d[1],v.z+d[2])}
+ geo.computeVertexNormals();return geo};
+const EM=[],LT=[];// [material, dayIntensity, nightIntensity]
+const glow=(c,e,d,n)=>{const m=new THREE.MeshStandardMaterial({color:c,emissive:e,emissiveIntensity:d});EM.push([m,d,n]);return m};
+const plight=(c,d,n,dist,x,y,z)=>{const l=new THREE.PointLight(c,d,dist,1.6);l.position.set(x,y,z);scene.add(l);LT.push([l,d,n]);return l};
+
+// ---------- island ----------
+const grass=M('#7fae5a',{r:.95}),grass2=M('#6c9c4b',{r:.95}),soil=M('#8a6340',{r:1}),soil2=M('#6e4d31',{r:1}),rockM=M('#9a968c',{r:.9,f:true}),rock2=M('#7f7b72',{r:.9,f:true});
+const ground=B(37,.6,25,grass,18,-.6,12,{r:.25,nonav:1});B(36.6,2.6,24.6,soil,18,-3.1,12,{r:.3,nonav:1});B(35.6,1.6,23.6,soil2,18,-4.6,12,{r:.3,nonav:1});
+// ---------- river ----------
+const riverPts=[[-1,10.2],[5,9.4],[10,10.6],[15,9.8],[20,10.4],[26,9.6],[31,10.5],[37,10]].map(([x,z])=>new THREE.Vector2(x,z));
+const pts=new THREE.SplineCurve(riverPts).getPoints(120);const halfW=1.55;
+const side=(hw)=>{const L=[],Rr=[];pts.forEach((p,i)=>{const q=pts[Math.min(i+1,pts.length-1)],p0=pts[Math.max(i-1,0)];const dx=q.x-p0.x,dz=q.y-p0.y,l=Math.hypot(dx,dz);const nx=-dz/l,nz=dx/l;L.push([p.x+nx*hw,p.y+nz*hw]);Rr.push([p.x-nx*hw,p.y-nz*hw])});return[L,Rr]};
+const shape=hw=>{const [L,Rr]=side(hw);const S=new THREE.Shape();S.moveTo(...L[0]);L.forEach(a=>S.lineTo(...a));Rr.reverse().forEach(a=>S.lineTo(...a));return S};
+const bed=add(new THREE.ShapeGeometry(shape(halfW+.35)),M('#7a6a48',{r:1,x:{side:THREE.DoubleSide}}),0,.012,0,{cast:false,nonav:1});bed.rotation.x=Math.PI/2;
+const waterM=M('#4fa6c4',{r:.06,m:.15,x:{side:THREE.DoubleSide,emissive:'#0d3a4a',emissiveIntensity:.25}});
+const water=add(new THREE.ShapeGeometry(shape(halfW)),waterM,0,.03,0,{cast:false,nonav:1});water.rotation.x=Math.PI/2;
+const ripM=new THREE.MeshBasicMaterial({color:'#dff5ff',transparent:true,opacity:.6});const ripples=[];
+for(let i=0;i<60;i++){const p=pts[Math.floor(R()*pts.length)];const m=add(new THREE.PlaneGeometry(rnd(.3,.7),.04),ripM,p.x+rnd(-.8,.8),.035,p.y+rnd(-.6,.6),{cast:false,nonav:1});m.rotation.x=-Math.PI/2;ripples.push(m)}
+pts.forEach((p,i)=>{if(i%3)return;[1,-1].forEach(e=>{const q=pts[Math.min(i+1,pts.length-1)],p0=pts[Math.max(i-1,0)];const dx=q.x-p0.x,dz=q.y-p0.y,l=Math.hypot(dx,dz);const nx=-dz/l*e,nz=dx/l*e;const k=add(new THREE.DodecahedronGeometry(rnd(.12,.3),0),R()<.5?rockM:rock2,p.x+nx*(halfW+rnd(-.1,.2)),.02,p.y+nz*(halfW+rnd(-.1,.2)),{nonav:1});k.scale.y=.6;k.rotation.set(R()*3,R()*3,0)})});
+const distRiver=(x,z)=>{let d=1e9;for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],vx=b.x-a.x,vz=b.y-a.y,t=Math.max(0,Math.min(1,((x-a.x)*vx+(z-a.y)*vz)/(vx*vx+vz*vz)));d=Math.min(d,Math.hypot(x-a.x-vx*t,z-a.y-vz*t))}return d};
+// stepping stones (decor)
+[[6.2,9.4],[6.9,9.9],[7.6,10.4]].forEach(([x,z])=>add(new THREE.CylinderGeometry(.38,.42,.18,9),rockM,x,0,z,{nonav:1}));
+// ---------- wide wooden bridge (two can walk side by side) ----------
+const wood=M('#a8784c',{r:.7}),wood2=M('#7a5434',{r:.7}),dark=M('#22262d',{r:.4});
+const BR={x0:15.6,x1:19.0,bz:10.1,half:2.25};const archY=z=>.2+Math.cos(Math.max(-1,Math.min(1,(z-BR.bz)/BR.half))*1.1)*.24;
+{const bx=(BR.x0+BR.x1)/2,w=BR.x1-BR.x0;
+ for(let z=BR.bz-BR.half;z<=BR.bz+BR.half+.01;z+=.27){const y=archY(z);const p=add(rb(w-.1,.07,.23,.02),R()<.5?wood:M('#9a6d43',{r:.75}),bx+rnd(-.04,.04),y,z,{nonav:1});p.rotation.x=Math.sin((z-BR.bz)/BR.half*1.1)*.18}
+ [-1,1].forEach(e=>{const x=e<0?BR.x0+.06:BR.x1-.06;
+  const beam=new THREE.CatmullRomCurve3([-1,-.5,0,.5,1].map(t=>new THREE.Vector3(x,archY(BR.bz+t*BR.half)-.12,BR.bz+t*BR.half)));add(new THREE.TubeGeometry(beam,24,.09,6),wood2,0,0,0,{nonav:1});
+  for(let t=-1;t<=1.001;t+=.5){const z=BR.bz+t*BR.half;B(.11,.75,.11,wood2,x,archY(z)-.05,z,{r:.02});B(.15,.06,.15,wood,x,archY(z)+.7,z,{r:.02})}
+  [.68,.38].forEach(h=>add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([-1,-.5,0,.5,1].map(t=>new THREE.Vector3(x,archY(BR.bz+t*BR.half)+h,BR.bz+t*BR.half))),24,h>.5?.045:.03,6),wood2,0,0,0))})}
+// ---------- rocks & boulders ----------
+const boulder=(x,z,sc)=>{const k=add(jitter(new THREE.DodecahedronGeometry(sc,1),sc*.12),R()<.5?rockM:rock2,x,sc*.35,z);k.scale.set(1,rnd(.55,.8),rnd(.8,1.1));k.rotation.y=R()*3;add(new THREE.DodecahedronGeometry(sc*.35,0),rock2,x+sc*.9,sc*.1,z+sc*.3)};
+[[1.5,2],[2.4,1.4],[35,4],[34.2,22.5],[12.5,13.4],[24.5,13.8],[1.2,22.4],[16,22.8],[29,1.2]].forEach(([x,z])=>boulder(x,z,rnd(.45,.95)));
+// ---------- detailed trees ----------
+const pineM=[M('#2f6b3a',{f:true}),M('#3a7d44',{f:true}),M('#4b8f4c',{f:true})],leaf=[M('#4f8a3e',{f:true}),M('#5d9a46',{f:true}),M('#3f7535',{f:true}),M('#7aa84a',{f:true})],trunkM=M('#6b4a2e',{f:true}),birchM=M('#ece6da',{r:.7});
+function pine(x,z,sc=1){const t=add(jitter(new THREE.CylinderGeometry(.1*sc,.2*sc,2.0*sc,7),.02*sc),trunkM,x,1.0*sc,z);
+ for(let k=0;k<3;k++){const r=add(new THREE.ConeGeometry(.12*sc,.5*sc,4),trunkM,x+Math.cos(k*2.1)*.18*sc,.08*sc,z+Math.sin(k*2.1)*.18*sc);r.rotation.z=Math.cos(k*2.1)*1.1;r.rotation.x=-Math.sin(k*2.1)*1.1}
+ const n=5;for(let i=0;i<n;i++){const rad=(1.35-i*.22)*sc,h=(1.05-i*.07)*sc,c=add(jitter(new THREE.ConeGeometry(rad,h,9,2),.07*sc),pineM[Math.min(2,Math.floor(i/2))],x+rnd(-.05,.05)*sc,(1.9+i*.58)*sc,z+rnd(-.05,.05)*sc);c.rotation.y=R()*3;c.rotation.z=rnd(-.05,.05)}
+ add(new THREE.ConeGeometry(.12*sc,.45*sc,6),pineM[2],x,(1.9+n*.58)*sc,z)}
+function leafy(x,z,sc=1,birch=false){const tm=birch?birchM:trunkM;add(jitter(new THREE.CylinderGeometry(.11*sc,.19*sc,1.8*sc,7),.02*sc),tm,x,.9*sc,z);
+ if(birch)for(let k=0;k<6;k++)add(new THREE.BoxGeometry(.06*sc,.03*sc,.02),dark,x+Math.cos(k*2.4)*.15*sc,(.3+k*.25)*sc,z+Math.sin(k*2.4)*.15*sc,{cast:false}).rotation.y=-k*2.4;
+ const br=[];for(let k=0;k<3;k++){const a=k*2.1+R(),b=add(new THREE.CylinderGeometry(.04*sc,.07*sc,.9*sc,6),tm,x+Math.cos(a)*.3*sc,1.95*sc,z+Math.sin(a)*.3*sc);b.rotation.z=Math.cos(a)*-.7;b.rotation.x=Math.sin(a)*.7;br.push([x+Math.cos(a)*.65*sc,z+Math.sin(a)*.65*sc])}
+ const cl=[[x,z,2.85,.95],...br.map(([bx,bz])=>[bx,bz,2.35+R()*.4,.72])];for(let k=0;k<4;k++)cl.push([x+rnd(-.7,.7)*sc,z+rnd(-.7,.7)*sc,2.4+R()*.8,.55]);
+ cl.forEach(([cx,cz,cy,r],k)=>{const m=add(jitter(new THREE.IcosahedronGeometry(r*sc,1),.08*sc),leaf[(k+Math.floor(x))%4],cx,cy*sc,cz);m.scale.y=.85;m.rotation.y=R()*3})}
+function tree(x,z,sc=1,t=0){if(t===0)pine(x,z,sc);else leafy(x,z,sc,t===2)}
+[[1,6,1.2,0],[2.6,7.6,1,2],[1.2,13,1.3,0],[3,14.8,1,1],[9,1,1.2,1],[16.4,1,1.1,0],[35,13,1.1,1],[35.2,17.5,1.2,0],[22,23.2,1,2],[2.4,22.6,1.1,0],[13.5,14.2,.9,1],[33,1.2,1,1]].forEach(([x,z,sc,t])=>tree(x,z,sc,t));
+// flowers, tufts, bushes (decor, not obstacles unless large)
+const fl=[M('#f2c14e'),M('#e8875b'),M('#f6f1e7'),M('#c77dd6')];
+const okDecor=(x,z)=>distRiver(x,z)>halfW+.5&&!(x>17.5&&x<34.8&&z<8.2)&&Math.hypot(x-7,z-17.6)>4.3&&Math.hypot(x-10.5,z-3.3)>4.4&&!(x>15&&x<20&&z>7.5&&z<12.8);
+for(let i=0;i<260;i++){const x=rnd(.6,35.4),z=rnd(.6,23.4);if(!okDecor(x,z))continue;add(new THREE.ConeGeometry(.06,rnd(.15,.3),4),R()<.5?grass2:grass,x,.1,z,{cast:false,nonav:1})}
+for(let i=0;i<110;i++){const x=rnd(.8,35),z=rnd(.8,23);if(!okDecor(x,z))continue;add(new THREE.SphereGeometry(.07,6,4),fl[i%4],x,.08,z,{cast:false,nonav:1})}
+for(let i=0;i<22;i++){const x=rnd(1,35),z=rnd(1,23);if(!okDecor(x,z)||(x>20&&x<34.5&&z>14.5&&z<22.5))continue;add(jitter(new THREE.IcosahedronGeometry(rnd(.35,.6),1),.05),leaf[i%4],x,.25,z)}
+
+// ---------- work deck (north bank) ----------
+const DECK={x0:17.9,x1:34.5,z0:.7,z1:7.7,top:.08};
+B(DECK.x1-DECK.x0,.14,DECK.z1-DECK.z0,wood,(DECK.x0+DECK.x1)/2,-.06,(DECK.z0+DECK.z1)/2,{r:.03,nonav:1});
+for(let x=DECK.x0+.3;x<DECK.x1;x+=.45)B(.02,.002,DECK.z1-DECK.z0-.1,wood2,x,DECK.top,(DECK.z0+DECK.z1)/2,{cast:false,r:.001,nonav:1});
+
+// ---------- campfire circle with natural lying logs (south-west) ----------
+const FIRE={x:7,z:17.5};
+add(new THREE.CylinderGeometry(4,4,.05,40),M('#cdb48a',{r:1}),7,0,17.6,{cast:false,nonav:1});
+const ring=add(new THREE.TorusGeometry(.75,.18,6,12),rockM,FIRE.x,.12,FIRE.z);ring.rotation.x=Math.PI/2;
+for(let i=0;i<5;i++){const l=add(new THREE.CylinderGeometry(.07,.07,.9,6),trunkM,FIRE.x+Math.cos(i*1.25)*.25,.25,FIRE.z+Math.sin(i*1.25)*.25);l.rotation.z=1.2;l.rotation.y=i*1.25}
+const fireM=glow('#ffb347','#ff7a1a',2.2,3);const fire=add(new THREE.ConeGeometry(.35,.9,7),fireM,FIRE.x,.6,FIRE.z,{cast:false});
+const fire2=add(new THREE.ConeGeometry(.2,.6,6),glow('#ffe08a','#ffb347',2,3),FIRE.x+.12,.5,FIRE.z-.08,{cast:false});
+const fireL=plight('#ff9a4a',10,24,12,FIRE.x,1.2,FIRE.z);
+const logM=M('#8f6139',{r:.9}),endM=M('#e2c08d',{r:.9}),barkM=M('#5c3d24',{r:1});
+const LOGS=[];
+const logBench=(x,z,w,r0,ry,sd)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+ const geo=new THREE.CylinderGeometry(r0*.9,r0,w,18,12);const P=geo.attributes.position,v=new THREE.Vector3();
+ for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const t=v.y/w,an=Math.atan2(v.z,v.x);
+  const k=1+.07*Math.sin(an*3+sd)+.05*Math.sin(t*9+sd*2)+.04*Math.sin(an*5+t*6);v.x*=k;v.z*=k;v.x+=Math.sin(t*Math.PI+sd)*.08*w/4;P.setXYZ(i,v.x,v.y,v.z)}
+ geo.computeVertexNormals();const l=add(geo,sd%2?logM:barkM,0,r0*.72,0,{p:g});l.rotation.z=Math.PI/2;
+ const c=add(new THREE.CylinderGeometry(r0*.86,r0*.86,.02,18),endM,-w/2-.005,r0*.72,0,{p:g});c.rotation.z=Math.PI/2;
+ const r2=add(new THREE.TorusGeometry(r0*.5,.012,4,16),barkM,-w/2-.02,r0*.72,0,{p:g,cast:false});r2.rotation.y=Math.PI/2;
+ const br=add(new THREE.CylinderGeometry(.04,.07,.35+sd*.05,6),barkM,w*(.15+sd*.05),r0*1.3,-r0*.3,{p:g});br.rotation.z=-.9-sd*.1;br.rotation.x=-.4;
+ for(let k=0;k<3;k++){const m=add(new THREE.IcosahedronGeometry(.07+R()*.05,0),leaf[0],rnd(-w/2,w/2),.05,-r0*.9,{p:g,cast:false,nonav:1});m.scale.y=.5}
+ LOGS.push({x,z,w,ry,top:r0*.72+r0})};
+logBench(7.4,20.1,4.3,.38,Math.PI+.12,1);logBench(4.5,17.1,3.2,.31,Math.PI/2+.28,2);logBench(9.8,17.9,3.8,.42,-Math.PI/2-.18,3);logBench(5.3,14.9,1.9,.27,.55,4);
+cyl(.3,.33,.5,barkM,8.7,0,15.1,12);cyl(.3,.3,.02,endM,8.7,.5,15.1,12);
+// hammock between two trees
+leafy(16.4,22.2,1);leafy(20.2,22.5,1);{const c=new THREE.CatmullRomCurve3([new THREE.Vector3(16.5,1.6,22.2),new THREE.Vector3(18.3,.8,22.35),new THREE.Vector3(20.1,1.6,22.5)]);add(new THREE.TubeGeometry(c,20,.28,8),M('#e8875b',{r:.9}),0,0,0)}
+
+// ---------- open-air bar (north-west) ----------
+const stone=M('#2b2d33',{r:.35,m:.2}),stoneTop=M('#e8e3da',{r:.2}),gold=M('#c9a046',{m:.8,r:.3});
+add(new THREE.CylinderGeometry(4.2,4.2,.12,6),M('#b9a98c',{r:.9}),10.5,0,3.3,{cast:false,nonav:1});
+B(5.4,1.05,.75,stone,10.5,.06,4.0,{r:.05});B(5.6,.08,.95,stoneTop,10.5,1.11,4.0,{r:.03});
+B(5.2,.04,.04,glow('#ffd27a','#ffb347',1.2,1.4),10.5,.14,4.39,{cast:false});
+B(5.6,2.6,.3,stone,10.5,.06,1.6,{r:.04});
+for(let k=0;k<3;k++){B(5.0,.04,.26,glow('#fff1d0','#ffcf7a',.8,.9),10.5,.85+k*.55,1.8,{cast:false});
+ for(let i=0;i<14;i++)cyl(.05,.06,.3,M(['#7a2e2a','#2d4a3a','#c9a046','#3b5a7a','#d9e8f0'][(i+k)%5],{r:.2,m:.1}),8.3+i*.33,.89+k*.55,1.8,8)}
+const neon=glow('#ff5fa2','#ff3d8b',1.6,1.4);add(new THREE.TorusGeometry(.35,.04,8,24),neon,10.5,3.05,1.6,{cast:false});B(1.5,.06,.06,neon,10.5,3.05,1.62,{cast:false});
+const BAR_STOOLS=[8.6,9.9,11.2,12.5];BAR_STOOLS.forEach(x=>{cyl(.2,.2,.07,gold,x,.82,4.85,14);cyl(.025,.025,.7,dark,x,.12,4.85,6)});
+const HIGH=[[7.3,5.6],[13.8,5.6]];HIGH.forEach(([x,z])=>{cyl(.42,.42,.05,stoneTop,x,1.05,z,20);cyl(.04,.04,.95,dark,x,.12,z,8);[0,2.1,4.2].forEach(a=>{cyl(.17,.17,.06,gold,x+Math.cos(a)*.75,.78,z+Math.sin(a)*.75,12);cyl(.02,.02,.66,dark,x+Math.cos(a)*.75,.12,z+Math.sin(a)*.75,6)})});
+const bulbs=glow('#fff3d6','#ffd27a',1,1.4);
+{const ps=[[6.6,1.0],[14.4,1.0],[14.6,6.9],[6.4,6.9]];ps.forEach(([x,z])=>cyl(.05,.06,3.2,dark,x,.06,z,6));
+ for(let i=0;i<4;i++){const [ax,az]=ps[i],[bx,bz]=ps[(i+1)%4];new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax,3.2,az),new THREE.Vector3((ax+bx)/2,2.6,(az+bz)/2),new THREE.Vector3(bx,3.2,bz)).getPoints(12).forEach(p=>add(new THREE.SphereGeometry(.06,8,6),bulbs,p.x,p.y,p.z,{cast:false}))}}
+plight('#ff8fc0',0,5,7,10.5,2.6,2.6);
+
+// ---------- campsite (south-east meadow) ----------
+const canvas1=M('#efe6d2',{r:.9,f:true}),canvas2=M('#c9734a',{r:.9,f:true}),canvas3=M('#6f8a5a',{r:.9,f:true}),inside=M('#3b2c22',{r:1,x:{side:THREE.DoubleSide}}),rope=M('#d8cfbf'),stake=M('#555');
+const guy=(g,ax,ay,az,bx,bz)=>{const a=new THREE.Vector3(ax,ay,az),b=new THREE.Vector3(bx,.02,bz),d=b.clone().sub(a),m=add(new THREE.CylinderGeometry(.008,.008,d.length(),4),rope,(ax+bx)/2,(ay+.02)/2,(az+bz)/2,{p:g,cast:false,nonav:1});m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());add(new THREE.CylinderGeometry(.02,.01,.12,4),stake,bx,.04,bz,{p:g,cast:false,nonav:1})};
+// A-frame ridge tent: two sloped canvas panels, back wall, open door flaps, poles, guy ropes, groundsheet
+const aTent=(x,z,ry,m,trim)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+ const L=2.6,H=1.45,Wd=1.2,sl=Math.hypot(Wd,H),ang=Math.atan2(H,Wd);
+ B(2.8,.02,3.0,M('#5b6b4a',{r:1}),0,0,.1,{p:g,cast:false,nonav:1});
+ [-1,1].forEach(e=>{const p=add(new THREE.BoxGeometry(.04,sl,L+.3),m,e*Wd/2,H/2,0,{p:g});p.rotation.z=e*(Math.PI/2-ang);
+  add(new THREE.BoxGeometry(.05,.08,L+.32),trim,e*(Wd+.02),.04,0,{p:g})});
+ const tri=new THREE.Shape([new THREE.Vector2(-Wd,0),new THREE.Vector2(Wd,0),new THREE.Vector2(0,H)]);
+ add(new THREE.ShapeGeometry(tri),m,0,0,-L/2,{p:g}).material.side=THREE.DoubleSide;
+ add(new THREE.ShapeGeometry(tri),inside,0,0,-L/2+.05,{p:g,cast:false});
+ add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-Wd*.6,0),new THREE.Vector2(Wd*.6,0),new THREE.Vector2(0,H*.62)])),inside,0,.01,L/2-.05,{p:g,cast:false});
+ [-1,1].forEach(e=>{const f=add(new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(0,0),new THREE.Vector2(e*Wd,0),new THREE.Vector2(0,H)])),m,0,0,L/2,{p:g});f.material=m.clone();f.material.side=THREE.DoubleSide;f.rotation.y=e*-1.0;f.position.x=e*.02});
+ add(new THREE.CylinderGeometry(.025,.025,L+.7,6),wood2,0,H+.02,0,{p:g}).rotation.x=Math.PI/2;
+ [-1,1].forEach(e=>{cyl(.025,.025,H+.12,wood2,0,0,e*(L/2+.3),6,{p:g});guy(g,0,H+.05,e*(L/2+.3),0,e*(L/2+1.0));guy(g,0,H*.5,e*(L/2+.1),e>0?1.0:-1.0,e*(L/2+.5))});
+ [-1,1].forEach(e=>[-.8,.8].forEach(zz=>guy(g,e*Wd*.55,H*.45,zz,e*(Wd+.55),zz)));
+ B(.7,.02,.45,M('#b5532f'),0,0,L/2+.4,{p:g,cast:false,nonav:1});
+ [-.15,.15].forEach(dx=>B(.12,.08,.26,M('#3a3a3a'),dx,.01,L/2+.75,{p:g,r:.03}))};
+aTent(23.2,17.4,0,canvas1,M('#b9a98c'));aTent(27.4,16.6,-.3,canvas2,M('#8a3f25'));
+// dome tent with crossing poles, vestibule, window and guy lines
+const dome=(x,z,ry,m)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
+ const d=add(new THREE.SphereGeometry(1.15,24,12,0,Math.PI*2,0,Math.PI/2),m,0,0,0,{p:g});d.scale.y=.82;
+ const pole=M('#2b2b2b',{m:.5,r:.4});[Math.PI/4,-Math.PI/4].forEach(a=>{const t=add(new THREE.TorusGeometry(1.165,.02,5,32,Math.PI),pole,0,0,0,{p:g,cast:false});t.rotation.y=a;t.scale.y=.82});
+ const v=add(new THREE.SphereGeometry(.75,16,8,-Math.PI/2,Math.PI,0,Math.PI/2),M('#56704a',{r:.9,f:true,x:{side:THREE.DoubleSide}}),0,0,.75,{p:g});v.scale.set(1,1.15,1.1);
+ const door=add(new THREE.CircleGeometry(.42,20,0,Math.PI),inside,0,.02,1.55,{p:g,cast:false});door.scale.y=1.4;
+ const win=add(new THREE.CircleGeometry(.22,16),M('#2a3530',{r:.4}),0,.65,-1.04,{p:g,cast:false});win.rotation.y=Math.PI;win.scale.x=1.6;
+ B(.9,.02,.04,M('#e7a63c'),0,.15,1.6,{p:g,cast:false,nonav:1});
+ [0,1,2,3].forEach(k=>{const a=k*Math.PI/2+Math.PI/4;guy(g,Math.cos(a)*.85,.62,Math.sin(a)*.85,Math.cos(a)*1.75,Math.sin(a)*1.75)})};
+dome(31.6,18.4,-.4,canvas3);
+// camping chairs + small fire + lantern + picnic table
+const CAMP={x:27.6,z:20.2},campSeats=[];
+const campChair=(x,z,ry,c)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);const cm=M(c,{r:.9});add(new THREE.BoxGeometry(.55,.04,.5),cm,0,.38,0,{p:g});const bk=add(new THREE.BoxGeometry(.55,.6,.04),cm,0,.7,-.27,{p:g});bk.rotation.x=-.2;
+ [-1,1].forEach(e=>add(new THREE.BoxGeometry(.04,.04,.5),M('#333'),e*.3,.55,0,{p:g}));[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([i,k])=>add(new THREE.CylinderGeometry(.015,.015,.5,5),M('#333'),i*.25,.2,k*.22,{p:g}));campSeats.push({x,z,ry})};
+const ring2=add(new THREE.TorusGeometry(.45,.12,6,10),rockM,CAMP.x,.08,CAMP.z);ring2.rotation.x=Math.PI/2;add(new THREE.ConeGeometry(.22,.55,7),glow('#ffb347','#ff7a1a',2.2,3),CAMP.x,.4,CAMP.z,{cast:false});
+plight('#ff9a4a',4,14,8,CAMP.x,.9,CAMP.z);
+campChair(26.2,20.7,Math.PI*.62,'#2f5a46');campChair(29.0,20.9,-Math.PI*.62,'#c96f4a');campChair(27.6,21.75,Math.PI,'#e7a63c');
+const PIC={x:22.8,z:20.8};B(1.8,.06,.8,wood,PIC.x,.72,PIC.z,{r:.02});[-1,1].forEach(e=>{B(1.8,.05,.3,wood,PIC.x,.42,PIC.z+e*.62,{r:.02});B(.06,.72,.06,wood2,PIC.x+e*.8,0,PIC.z);[-1,1].forEach(k=>B(.05,.42,.05,wood2,PIC.x+k*.8,0,PIC.z+e*.62))});
+cyl(.1,.12,.3,M('#2a2a2a',{m:.6}),22.4,.78,20.8,8);add(new THREE.SphereGeometry(.09,10,8),glow('#fff3d6','#ffd27a',1.2,1.75),22.4,.95,20.8,{cast:false});
+plight('#ffcf7a',0,10,6,22.4,1.2,20.8);
+{const ps=[[21.5,15.4],[25,14.9],[29.5,15.0],[33.4,16.2]];ps.forEach(([x,z])=>cyl(.04,.05,2.6,wood2,x,0,z,6));for(let i=0;i<ps.length-1;i++){const [ax,az]=ps[i],[bx,bz]=ps[i+1];new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax,2.6,az),new THREE.Vector3((ax+bx)/2,2.0,(az+bz)/2),new THREE.Vector3(bx,2.6,bz)).getPoints(10).forEach(p=>add(new THREE.SphereGeometry(.06,8,6),bulbs,p.x,p.y,p.z,{cast:false}))}}
+for(let i=0;i<9;i++){const l=add(new THREE.CylinderGeometry(.08,.08,.8,6),trunkM,33.6+(i%3)*.17,.08+Math.floor(i/3)*.15,21.6);l.rotation.z=Math.PI/2;l.rotation.y=Math.PI/2}
+{const cn=add(new THREE.SphereGeometry(1,16,8,0,Math.PI*2,Math.PI/2,Math.PI/2),M('#b5532f',{r:.6}),30.5,.35,12.9);cn.scale.set(1.6,.35,.38);cn.rotation.y=.25}
+
+// ---------- helpers for office.js ----------
+const onBridge=(x,z)=>x>BR.x0&&x<BR.x1&&Math.abs(z-BR.bz)<BR.half+.05;
+const groundY=(x,z)=>onBridge(x,z)?archY(z)+.04:(x>DECK.x0&&x<DECK.x1&&z>DECK.z0&&z<DECK.z1)?DECK.top:0;
+const blockedWater=(x,z)=>!onBridge(x,z)&&distRiver(x,z)<halfW+.3;
+// seats around the campfire (on the logs), camp chairs, bar stools, picnic benches, hammock, river bank
+const spots=[];const face=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z);
+LOGS.forEach((L,li)=>{const n=Math.max(1,Math.floor(L.w/1.15));for(let i=0;i<n;i++){const u=(i-(n-1)/2)*1.15,x=L.x+u*Math.cos(L.ry),z=L.z-u*Math.sin(L.ry),ry=face(x,z,FIRE.x,FIRE.z);
+ spots.push({x,z,ry,y:L.top-.3,sit:1,sofa:'log'+li,si:i,where:'營火',app:{x:x+Math.sin(ry)*.85,z:z+Math.cos(ry)*.85}})}});
+spots.push({x:8.7,z:15.1,ry:face(8.7,15.1,FIRE.x,FIRE.z),y:.2,sit:1,sofa:'log3',si:-1,where:'營火',app:{x:8.2,z:15.8}});
+campSeats.forEach((c,i)=>spots.push({x:c.x,z:c.z,ry:c.ry,y:.08,sit:1,sofa:'camp',si:i,where:'露營區',app:{x:c.x+Math.sin(c.ry)*.7,z:c.z+Math.cos(c.ry)*.7}}));
+BAR_STOOLS.forEach((x,i)=>spots.push({x,z:4.85,ry:Math.PI,y:.58,sit:1,sofa:'bar',si:i,where:'露天酒吧',app:{x,z:5.7}}));
+HIGH.forEach(([hx,hz])=>[0,2.1].forEach(a=>{const x=hx+Math.cos(a)*.75,z=hz+Math.sin(a)*.75,ry=face(x,z,hx,hz);spots.push({x,z,ry,y:.52,sit:1,where:'露天酒吧',app:{x:x+Math.cos(a)*.55,z:z+Math.sin(a)*.55}})}));
+[-1,1].forEach(e=>[-.45,.45].forEach(dx=>{const z=PIC.z+e*.62;spots.push({x:PIC.x+dx,z,ry:e>0?Math.PI:0,y:.17,sit:1,where:'野餐桌',app:{x:PIC.x+dx,z:z+e*.6}})}));
+spots.push({x:18.3,z:22.35,ry:0,y:.55,sit:1,where:'吊床',app:{x:18.3,z:21.5}});
+[[4.0,7.6,Math.PI*0+0],[13.0,12.4,Math.PI],[24.0,12.2,Math.PI],[30.5,8.2,0]].forEach(([x,z,ry])=>spots.push({x,z,ry,y:0,where:'河邊',app:{x,z}}));
+spots.push({x:16.6,z:10.1,ry:-Math.PI/2,y:archY(10.1)+.04,where:'小橋',app:{x:16.9,z:9.0}});
+
+// ---------- animation + mood ----------
+function tick(t){fire.scale.set(1+Math.sin(t*9)*.06,1+Math.sin(t*7.3)*.12,1+Math.cos(t*8)*.06);fire2.scale.y=1+Math.sin(t*11)*.15;fireL.intensity=fireL.userData.base*(1+Math.sin(t*13)*.08+Math.sin(t*7)*.06);
+ ripples.forEach((m,i)=>{m.position.x+=.004;if(m.position.x>36)m.position.x=0;m.material.opacity=.45+Math.sin(t*2+i)*.15})}
+function setMood(f){EM.forEach(([m,d,n])=>m.emissiveIntensity=d+(n-d)*f);LT.forEach(([l,d,n])=>{l.intensity=d+(n-d)*f;l.userData.base=l.intensity;l.visible=l.intensity>0});waterM.emissiveIntensity=.25+f*.15}
+setMood(0);
+return{groundY,blockedWater,spots,DECK,FIRE,BR,tick,setMood,ground,grassM:grass}}
