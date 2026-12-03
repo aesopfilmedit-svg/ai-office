@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 工作室</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body data-mood="night">
+
+<!-- 登入 / 設定畫面 -->
+<main id="gate" class="gate" hidden>
+  <div class="gcard">
+    <h1>AI 工作室</h1>
+    <div id="gBody"></div>
+  </div>
+</main>
+
+<!-- 主畫面 -->
+<div id="app" class="app" hidden>
+  <section class="hero">
+    <div id="stage"><div id="load">正在搭建 3D 辦公室…</div><div id="ov"></div></div>
+    <div class="head"><h1>AI 工作室</h1><p id="hello"></p></div>
+    <div class="ctl">
+      <div class="seg" id="sMood"><button data-v="day" aria-pressed="false">午後</button><button data-v="dusk" aria-pressed="false">黃昏</button><button data-v="night" aria-pressed="true">夜晚</button></div>
+      <div class="seg" id="sPal"><button data-v="studio" aria-pressed="true">深色木質</button><button data-v="nordic" aria-pressed="false">日系明亮</button></div>
+      <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
+      <div class="act"><button class="pri" id="bNew">派工</button><button id="bOut">登出</button></div>
+    </div>
+  </section>
+  <aside>
+    <section><h2>我的 AI<small id="st"></small></h2><div id="mine"></div><p id="runnerHint" class="hint" hidden>你電腦上的執行程式沒有開著，派的工作會先排隊，等它上線才開始。</p></section>
+    <section><h2>今日完成</h2><div id="chart"></div></section>
+    <section class="logs"><h2>工作紀錄<span id="lf"><button data-v="all" aria-pressed="true">全部</button><button data-v="mine" aria-pressed="false">只看我的</button></span></h2><ul id="log"></ul></section>
+    <section><div id="legend"></div></section>
+  </aside>
+</div>
+
+<!-- 派工 -->
+<dialog id="dNew">
+  <form id="fNew" method="dialog">
+    <h2>派工給我的 AI</h2>
+    <fieldset id="pickAgent"><legend>交給誰</legend></fieldset>
+    <label>標題（大家都看得到）<input id="nTitle" maxlength="80" required placeholder="例如：整理本週會議紀錄"></label>
+    <label>詳細內容（只有你看得到）<textarea id="nPrompt" rows="6" maxlength="20000" placeholder="寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。"></textarea></label>
+    <p id="nWarn" class="hint" hidden></p>
+    <div class="row"><button type="button" id="nCancel">取消</button><button class="pri" id="nGo">送出</button></div>
+  </form>
+</dialog>
+
+<!-- 任務詳情 -->
+<dialog id="dTask">
+  <div class="dt">
+    <h2 id="tTitle"></h2>
+    <p id="tMeta" class="hint"></p>
+    <h3>交代的內容</h3><pre id="tPrompt"></pre>
+    <h3>結果</h3><pre id="tResult"></pre>
+    <div class="row"><button type="button" id="tStop" hidden>停止這個任務</button><button type="button" class="pri" id="tClose">關閉</button></div>
+  </div>
+</dialog>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

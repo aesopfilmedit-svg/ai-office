@@ -1,0 +1,17 @@
+{
+  "name": "ai-office-runner",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI 工作室的本機執行程式：只執行你自己派的工作",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "login": "node src/login.js",
+    "start": "node src/index.js",
+    "check": "node src/check.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.100.0",
+    "cross-spawn": "^7.0.6"
+  }
+}

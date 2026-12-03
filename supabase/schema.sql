@@ -1,0 +1,101 @@
+-- AI 工作室資料庫結構
+-- 在 Supabase 後台的 SQL Editor 貼上整份並執行一次即可。
+
+-- ---------- 成員白名單 ----------
+-- 只有這張表裡的 email 能看到辦公室的任何資料。
+create table if not exists public.members (
+  email text primary key,
+  is_admin boolean not null default false,
+  added_at timestamptz not null default now()
+);
+alter table public.members enable row level security;
+-- 不開放任何人透過網頁讀寫這張表；只能在 Supabase 後台管理。
+
+create or replace function public.is_member()
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (
+    select 1 from public.members m
+    where lower(m.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+  );
+$$;
+
+-- ---------- 個人資料 ----------
+-- accessory：頭上配件（0 金色耳機、1 棒球帽、2 蝴蝶結、3 毛帽、4 小芽）
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null check (char_length(display_name) between 1 and 20),
+  accessory smallint not null default 0 check (accessory between 0 and 4),
+  created_at timestamptz not null default now()
+);
+alter table public.profiles enable row level security;
+create policy "members read profiles" on public.profiles for select using (public.is_member());
+create policy "insert own profile" on public.profiles for insert with check (id = auth.uid() and public.is_member());
+create policy "update own profile" on public.profiles for update using (id = auth.uid()) with check (id = auth.uid());
+
+-- ---------- AI 帳號（每人最多 4 個：claude / gemini / gpt / codex） ----------
+create table if not exists public.agents (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null references auth.users(id) on delete cascade,
+  kind text not null check (kind in ('claude','gemini','gpt','codex')),
+  daily_limit int not null default 20 check (daily_limit between 0 and 500),
+  last_seen timestamptz,            -- 本機執行程式的心跳
+  runner_ready boolean not null default false, -- 這台電腦上有沒有設定好這個 AI
+  created_at timestamptz not null default now(),
+  unique (owner, kind)
+);
+alter table public.agents enable row level security;
+create policy "members read agents" on public.agents for select using (public.is_member());
+create policy "insert own agents" on public.agents for insert with check (owner = auth.uid() and public.is_member());
+create policy "update own agents" on public.agents for update using (owner = auth.uid()) with check (owner = auth.uid());
+
+-- ---------- 任務（大家都看得到標題和時間） ----------
+create table if not exists public.tasks (
+  id bigint generated always as identity primary key,
+  agent_id uuid not null references public.agents(id) on delete cascade,
+  owner uuid not null references auth.users(id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 80),
+  status text not null default 'queued' check (status in ('queued','running','done','failed','cancelled')),
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  finished_at timestamptz,
+  note text,                        -- 簡短狀態，例如失敗原因（不放工作內容）
+  cost_usd numeric(10,4)            -- 若工具有回報花費就記下來
+);
+create index if not exists tasks_created_idx on public.tasks (created_at desc);
+create index if not exists tasks_agent_idx on public.tasks (agent_id, status);
+alter table public.tasks enable row level security;
+create policy "members read tasks" on public.tasks for select using (public.is_member());
+-- 只能替「自己的」AI 派工：別人不可能叫你的電腦做事。
+create policy "insert own tasks" on public.tasks for insert with check (
+  owner = auth.uid() and public.is_member()
+  and exists (select 1 from public.agents a where a.id = agent_id and a.owner = auth.uid())
+);
+create policy "update own tasks" on public.tasks for update using (owner = auth.uid()) with check (
+  owner = auth.uid()
+  and exists (select 1 from public.agents a where a.id = agent_id and a.owner = auth.uid())
+);
+
+-- ---------- 任務內容與結果（只有本人看得到） ----------
+create table if not exists public.task_details (
+  task_id bigint primary key references public.tasks(id) on delete cascade,
+  owner uuid not null references auth.users(id) on delete cascade,
+  prompt text not null check (char_length(prompt) <= 20000),
+  result text
+);
+alter table public.task_details enable row level security;
+create policy "owner reads details" on public.task_details for select using (owner = auth.uid());
+create policy "owner inserts details" on public.task_details for insert with check (
+  owner = auth.uid() and exists (select 1 from public.tasks t where t.id = task_id and t.owner = auth.uid())
+);
+create policy "owner updates details" on public.task_details for update using (owner = auth.uid()) with check (owner = auth.uid());
+
+-- ---------- 即時同步 ----------
+alter publication supabase_realtime add table public.tasks;
+alter publication supabase_realtime add table public.agents;
+alter publication supabase_realtime add table public.profiles;
+
+-- ---------- 把自己加進白名單 ----------
+-- 把下面的 email 換成你登入用的 email，再執行這一行：
+-- insert into public.members (email, is_admin) values ('you@example.com', true);

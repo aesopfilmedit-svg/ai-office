@@ -1,0 +1,103 @@
+# AI 工作室
+
+一間 3D 的虛擬辦公室：你和同事的 AI（Claude、Gemini、GPT、Codex）接到工作就回座位打字，沒事就去休息區、茶水間、遊戲區晃，坐在同一張沙發上的兩個會聊八卦。右邊的面板記錄每件工作的開始時間、完成時間和結果。
+
+## 架構
+
+```
+瀏覽器（大家看到的辦公室）  ──  Supabase（登入、資料庫、即時同步）  ──  每個人電腦上的執行程式
+        web/                         supabase/schema.sql                       runner/
+   放在 Cloudflare Pages                    免費方案                     用自己的 AI 帳號真的去做事
+```
+
+* **網頁（`web/`）**：3D 辦公室、派工、工作紀錄。只放顯示用的東西，不放任何 AI 金鑰。
+* **Supabase**：存成員名單、AI 狀態和任務紀錄，並即時推送給每個人的畫面。
+* **執行程式（`runner/`）**：跑在你自己的電腦上，收到「你派給自己 AI」的工作後，呼叫 Claude Code、Codex CLI、Gemini CLI（或 OpenAI API）去執行，再把結果寫回去。
+
+## 安全設計
+
+| 風險 | 怎麼擋 |
+| --- | --- |
+| 別人透過網頁叫你的電腦做事 | 資料庫規則規定「只能替自己的 AI 派工」，執行程式也只處理你自己的任務。 |
+| 陌生人看到辦公室 | 關閉自由註冊，只有被邀請、而且在 `members` 名單裡的 email 才讀得到資料。 |
+| AI 金鑰外洩 | 金鑰和登入資料只留在各自電腦上；`runner/config.json`、`.env` 都不會被上傳到 GitHub。 |
+| 工作內容外流 | 大家只看得到任務「標題」和時間；詳細內容和結果只有派工的本人看得到。 |
+| AI 亂動檔案 | 每個 AI 只在自己的工作資料夾（預設 `~/ai-office-workspace/<AI>`）裡工作；Claude 預設只能改檔案、不能自己跑其他指令，Codex 用 `workspace-write` 沙盒。 |
+| 額度被燒光 | 每個 AI 有每日件數上限（預設 20，可以在網頁上改），到了就自動停。 |
+
+---
+
+## 第一次設定
+
+### 1. 建 Supabase 專案（免費）
+
+1. 到 [supabase.com](https://supabase.com) 註冊，建立新專案（地區選 Tokyo 或 Singapore 比較快）。
+2. 左邊 **SQL Editor** → 貼上 [`supabase/schema.sql`](supabase/schema.sql) 全部內容 → **Run**。
+3. 同一個 SQL Editor 再執行一行，把自己加進成員名單（換成你的 email）：
+   ```sql
+   insert into public.members (email, is_admin) values ('你的email@example.com', true);
+   ```
+4. **Authentication → Sign In / Providers → Email**：關掉「Allow new users to sign up」（只有你邀請的人能進來）。
+5. **Authentication → Users → Add user → Send invitation**：輸入你自己的 email 寄出邀請（之後同事也用這個方法加入）。
+6. **Authentication → Email Templates → Magic Link**：在信件內容裡加上一行驗證碼，執行程式登入時會用到：
+   ```html
+   <p>驗證碼：{{ .Token }}</p>
+   ```
+7. **Project Settings → API**：記下 **Project URL** 和 **anon public** key（這把 key 本來就是公開用的，安全由資料庫規則把關）。
+
+> Supabase 後台的選單名稱偶爾會調整，如果找不到，搜尋上面粗體的關鍵字即可。
+
+### 2. 把網頁放上 Cloudflare Pages（免費）
+
+1. 到 [Cloudflare](https://dash.cloudflare.com) 註冊 → **Workers & Pages** → 建立 → **Pages** → 連結 GitHub，選 `ai-office` 這個 repo。
+2. 建置設定：
+   * Root directory：`web`
+   * Build command：`npm run build`
+   * Build output directory：`dist`
+3. 環境變數加兩個：
+   * `VITE_SUPABASE_URL` = 剛才的 Project URL
+   * `VITE_SUPABASE_ANON_KEY` = 剛才的 anon public key
+4. 部署完成後會拿到一個網址（像 `ai-office-xxx.pages.dev`）。
+5. 回到 Supabase **Authentication → URL Configuration**，把 **Site URL** 設成這個網址，並把它加進 **Redirect URLs**。
+6. 打開網址，用 email 登入，選名字和配件，就能看到辦公室了。
+
+### 3. 在你的電腦上啟動執行程式
+
+需要 [Node.js](https://nodejs.org) 20 以上，以及你要用的 AI 工具（已安裝並登入）：
+
+* Claude：[Claude Code](https://code.claude.com/docs)（指令 `claude`）
+* Codex：[Codex CLI](https://developers.openai.com/codex)（指令 `codex`）
+* Gemini：[Gemini CLI](https://geminicli.com)（指令 `gemini`）
+* GPT：沒有官方命令列工具，改用 OpenAI API，需要 API 金鑰（設成環境變數 `OPENAI_API_KEY`），並在設定檔填入模型名稱。
+
+```bash
+git clone https://github.com/<你的帳號>/ai-office.git
+cd ai-office/runner
+npm install
+cp config.example.json config.json   # Windows 用 copy
+# 打開 config.json，填入 supabaseUrl 和 supabaseAnonKey；不用的 AI 把 enabled 改成 false
+npm run check    # 檢查哪些 AI 工具找得到
+npm run login    # 輸入 email 和信裡的 6 位數驗證碼
+npm start        # 開始等派工，視窗開著就會一直工作
+```
+
+執行程式開著時，網頁上你的 AI 會顯示「待命」；關掉就會顯示「離線」，這時派的工作會先排隊，下次打開時再做。
+
+---
+
+## 邀請同事
+
+1. Supabase SQL Editor：`insert into public.members (email) values ('同事的email');`
+2. **Authentication → Users → Add user → Send invitation** 寄邀請給同事。
+3. 同事登入網頁、選自己的配件，再在自己的電腦上做「第 3 步」。
+
+每個人最多 4 個 AI（Claude、Gemini、GPT、Codex 各一），辦公室最多坐 5 個人、20 個 AI。配件有 5 種，同一個人的 4 個 AI 會戴一樣的配件。
+
+## 本機開發
+
+```bash
+cd web
+cp .env.example .env.local   # 填入 Supabase 網址和 anon key
+npm install
+npm run dev
+```

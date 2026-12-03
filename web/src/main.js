@@ -1,0 +1,241 @@
+import { createClient } from '@supabase/supabase-js';
+import { createOffice, TEAMS, KINDS, TC, ACC, OC } from './office.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const hm = (t) => new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+const span = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分` : `${Math.floor(s / 3600)} 小時 ${Math.floor((s % 3600) / 60)} 分`; };
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const STATUS = { queued: '排隊中', running: '執行中', done: '完成', failed: '失敗', cancelled: '已取消' };
+
+const URL_ = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const gate = $('gate'), gBody = $('gBody');
+function showGate(html) { $('app').hidden = true; gate.hidden = false; gBody.innerHTML = html; }
+
+const sb = URL_ && KEY ? createClient(URL_, KEY) : null;
+if (!sb) showGate('<p>還沒設定 Supabase。請在 Cloudflare Pages（或本機的 <code>.env.local</code>）填入 <code>VITE_SUPABASE_URL</code> 和 <code>VITE_SUPABASE_ANON_KEY</code>。</p>');
+
+/* ---------- 登入 ---------- */
+function loginScreen(msg = '') {
+  showGate(`<p>只有受邀的成員可以進來。輸入你的 email，我們會寄一封登入信給你。</p>
+  <form id="fLogin"><input id="lEmail" type="email" autocomplete="email" required placeholder="you@example.com">
+  <button class="pri">寄登入信</button></form><p id="lMsg" class="${msg ? 'err' : ''}">${esc(msg)}</p>`);
+  $('fLogin').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('lEmail').value.trim();
+    $('lMsg').className = ''; $('lMsg').textContent = '寄送中…';
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
+    if (error) { $('lMsg').className = 'err'; $('lMsg').textContent = '寄送失敗：這個 email 可能還沒被邀請。'; return; }
+    gBody.innerHTML = `<p>登入信已寄到 <b>${esc(email)}</b>。點信裡的連結就能進來；或輸入信中的 6 位數驗證碼：</p>
+    <form id="fCode"><input id="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456"><button class="pri">登入</button></form><p id="lMsg"></p>`;
+    $('fCode').onsubmit = async (e2) => {
+      e2.preventDefault();
+      const { error: e3 } = await sb.auth.verifyOtp({ email, token: $('lCode').value.trim(), type: 'email' });
+      if (e3) { $('lMsg').className = 'err'; $('lMsg').textContent = '驗證碼不對或已過期。'; }
+    };
+  };
+}
+
+/* ---------- 第一次進來：名字和配件 ---------- */
+async function onboarding(user) {
+  const { data: profs } = await sb.from('profiles').select('accessory');
+  const taken = new Set((profs || []).map((p) => p.accessory));
+  const first = [0, 1, 2, 3, 4].find((i) => !taken.has(i)) ?? 0;
+  showGate(`<p>歡迎！先決定你在辦公室裡的樣子。你的 4 個 AI 會戴同一個配件，大家一眼就認得出是你的。</p>
+  <form id="fProf"><input id="pName" maxlength="20" required placeholder="你的名字（顯示給同事看）">
+  <div class="accs">${ACC.map((a, i) => `<label class="${taken.has(i) ? 'taken' : ''}"><input type="radio" name="acc" value="${i}" ${i === first ? 'checked' : ''}><i style="background:${OC[i]}"></i>${a}${taken.has(i) ? '（有人用了）' : ''}</label>`).join('')}</div>
+  <button class="pri">進入辦公室</button></form><p id="pMsg"></p>`);
+  $('fProf').onsubmit = async (e) => {
+    e.preventDefault();
+    const accessory = +document.querySelector('input[name=acc]:checked').value;
+    const { error } = await sb.from('profiles').insert({ id: user.id, display_name: $('pName').value.trim(), accessory });
+    if (error) { $('pMsg').className = 'err'; $('pMsg').textContent = '儲存失敗：' + error.message; return; }
+    await sb.from('agents').upsert(KINDS.map((kind) => ({ owner: user.id, kind })), { onConflict: 'owner,kind', ignoreDuplicates: true });
+    start(user);
+  };
+}
+
+/* ---------- 主畫面 ---------- */
+let office = null, me = null;
+const S = { profiles: new Map(), agents: new Map(), tasks: new Map() };
+let lf = 'all';
+
+async function load() {
+  const since = today0().toISOString();
+  const [p, a, t1, t2] = await Promise.all([
+    sb.from('profiles').select('*'),
+    sb.from('agents').select('*').order('created_at'),
+    sb.from('tasks').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(300),
+    sb.from('tasks').select('*').in('status', ['queued', 'running']),
+  ]);
+  S.profiles = new Map((p.data || []).map((x) => [x.id, x]));
+  S.agents = new Map((a.data || []).map((x) => [x.id, x]));
+  S.tasks = new Map([...(t1.data || []), ...(t2.data || [])].map((x) => [x.id, x]));
+}
+
+const online = (a) => a.runner_ready && a.last_seen && Date.now() - new Date(a.last_seen).getTime() < 90_000;
+function usedToday(agentId) {
+  const t0 = today0().getTime();
+  return [...S.tasks.values()].filter((t) => t.agent_id === agentId && t.started_at && new Date(t.started_at).getTime() >= t0 && t.status !== 'cancelled').length;
+}
+function agentView() {
+  const byKind = {};
+  const list = [...S.agents.values()].sort((x, y) => new Date(x.created_at) - new Date(y.created_at));
+  return list.map((a) => {
+    const team = KINDS.indexOf(a.kind);
+    byKind[a.kind] = (byKind[a.kind] ?? -1) + 1;
+    const prof = S.profiles.get(a.owner);
+    const ts = [...S.tasks.values()].filter((t) => t.agent_id === a.id);
+    const run = ts.find((t) => t.status === 'running'), q = ts.find((t) => t.status === 'queued');
+    const state = run ? 'working' : q ? 'queued' : online(a) ? 'idle' : 'offline';
+    return {
+      id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事',
+      accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
+      lowQuota: a.owner === me.id && a.daily_limit > 0 && usedToday(a.id) / a.daily_limit >= 0.8,
+    };
+  }).filter((v) => S.profiles.has(v.a.owner));
+}
+
+function render() {
+  const views = agentView();
+  office?.sync(views);
+  const mine = views.filter((v) => v.mine).sort((x, y) => x.team - y.team);
+  const working = views.filter((v) => v.state === 'working').length;
+  $('st').textContent = `全辦公室工作中 ${working}・共 ${views.length} 位`;
+  $('mine').innerHTML = mine.map((v) => {
+    const used = usedToday(v.id), lim = v.a.daily_limit;
+    const stt = { working: '工作中', queued: '排隊中', idle: '待命', offline: '離線' }[v.state];
+    const line = v.task ? v.task.title : v.state === 'offline' ? '執行程式沒開或沒設定這個 AI' : '在休息區閒晃';
+    return `<div class="mc" style="--c:${TC[v.team]}"><div class="mh"><span class="dot"></span><b>${TEAMS[v.team]}</b><span class="stt ${v.state === 'working' || v.state === 'queued' ? 'on' : ''}">${stt}</span></div>
+    <div class="mt">${esc(line)}</div><div class="q"><i class="${v.lowQuota ? 'low' : ''}" style="width:${lim ? Math.min(100, (used / lim) * 100) : 0}%"></i></div>
+    <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
+  }).join('');
+  $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline');
+  // 今日完成
+  const t0 = today0().getTime();
+  const done = [...S.tasks.values()].filter((t) => t.status === 'done' && t.finished_at && new Date(t.finished_at).getTime() >= t0);
+  const kindOf = (t) => S.agents.get(t.agent_id)?.kind;
+  const mx = Math.max(1, ...KINDS.map((k) => done.filter((t) => kindOf(t) === k).length));
+  $('chart').innerHTML = KINDS.map((k, i) => {
+    const all = done.filter((t) => kindOf(t) === k), my = all.filter((t) => t.owner === me.id).length;
+    return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
+  }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
+  // 紀錄
+  const rows = [...S.tasks.values()].filter((t) => lf === 'all' || t.owner === me.id)
+    .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);
+  $('log').innerHTML = rows.length ? rows.map((t) => {
+    const a = S.agents.get(t.agent_id), team = KINDS.indexOf(a?.kind), prof = S.profiles.get(t.owner);
+    const startT = t.started_at || t.created_at;
+    const sub = t.status === 'running' ? `執行中・已 ${span(Date.now() - new Date(t.started_at).getTime())}`
+      : t.status === 'done' ? `完成・用時 ${span(new Date(t.finished_at) - new Date(t.started_at))}`
+      : t.status === 'queued' ? '排隊中' : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
+    return `<li class="${t.status === 'running' ? 'run' : ''} ${t.owner === me.id ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
+    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><i style="background:${OC[prof?.accessory ?? 0]}"></i>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span></div>
+    <div class="lx">${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
+  }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
+  $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><i style="background:${OC[p.accessory]}"></i>${esc(p.id === me.id ? '你' : p.display_name)}：${ACC[p.accessory]}</span>`).join('');
+}
+
+/* ---------- 派工 ---------- */
+function openNew(agentId) {
+  const mine = agentView().filter((v) => v.mine).sort((x, y) => x.team - y.team);
+  $('pickAgent').innerHTML = '<legend>交給誰</legend>' + mine.map((v, i) => `<label class="opt" style="--c:${TC[v.team]}"><input type="radio" name="ag" value="${v.id}" ${(agentId ? v.id === agentId : i === 0) ? 'checked' : ''}>${TEAMS[v.team]}<small>${{ working: '忙碌中', queued: '有排隊', idle: '待命', offline: '離線' }[v.state]}</small></label>`).join('');
+  $('nTitle').value = ''; $('nPrompt').value = ''; $('nWarn').hidden = true;
+  const upd = () => { const id = document.querySelector('input[name=ag]:checked')?.value; const v = mine.find((x) => x.id === id);
+    $('nWarn').hidden = !v || v.state !== 'offline'; $('nWarn').textContent = '這個 AI 目前離線：工作會先排隊，等你電腦上的執行程式開起來才會開始。'; };
+  $('pickAgent').onchange = upd; upd();
+  $('dNew').showModal(); $('nTitle').focus();
+}
+$('fNew').onsubmit = async (e) => {
+  e.preventDefault();
+  const agent_id = document.querySelector('input[name=ag]:checked')?.value, title = $('nTitle').value.trim();
+  if (!agent_id || !title) return;
+  $('nGo').disabled = true;
+  const { data: t, error } = await sb.from('tasks').insert({ agent_id, owner: me.id, title }).select().single();
+  if (!error) await sb.from('task_details').insert({ task_id: t.id, owner: me.id, prompt: $('nPrompt').value.trim() || title });
+  $('nGo').disabled = false;
+  if (error) { $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + error.message; return; }
+  S.tasks.set(t.id, t); render(); $('dNew').close();
+};
+$('nCancel').onclick = () => $('dNew').close();
+
+/* ---------- 任務詳情 ---------- */
+let openTask = null;
+async function showTask(id) {
+  const t = S.tasks.get(id); if (!t || t.owner !== me.id) return;
+  openTask = id;
+  $('tTitle').textContent = t.title;
+  $('tMeta').textContent = `${STATUS[t.status]}・建立 ${hm(t.created_at)}${t.started_at ? '・開始 ' + hm(t.started_at) : ''}${t.finished_at ? '・結束 ' + hm(t.finished_at) : ''}${t.cost_usd != null ? '・花費約 US$' + Number(t.cost_usd).toFixed(3) : ''}${t.note ? '・' + t.note : ''}`;
+  $('tPrompt').textContent = '讀取中…'; $('tResult').textContent = '';
+  $('tStop').hidden = !(t.status === 'queued' || t.status === 'running');
+  $('dTask').showModal();
+  const { data } = await sb.from('task_details').select('prompt,result').eq('task_id', id).maybeSingle();
+  $('tPrompt').textContent = data?.prompt || '（沒有）';
+  $('tResult').textContent = data?.result || (t.status === 'running' ? '還在執行中…' : '（沒有結果）');
+}
+$('tClose').onclick = () => $('dTask').close();
+$('tStop').onclick = async () => {
+  await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '手動停止' }).eq('id', openTask).in('status', ['queued', 'running']);
+  $('dTask').close();
+};
+
+/* ---------- 事件 ---------- */
+$('mine').addEventListener('click', (e) => { const id = e.target.dataset?.new; if (id) openNew(id); });
+$('mine').addEventListener('change', async (e) => {
+  const id = e.target.dataset?.lim; if (!id) return;
+  const v = Math.max(0, Math.min(500, Math.round(+e.target.value || 0)));
+  await sb.from('agents').update({ daily_limit: v }).eq('id', id);
+});
+$('log').addEventListener('click', (e) => { const li = e.target.closest('li.me'); if (li) showTask(+li.dataset.task); });
+document.querySelectorAll('#lf button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#lf button').forEach((x) => x.setAttribute('aria-pressed', x === b)); lf = b.dataset.v; render(); }));
+const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach((bt) => (bt.onclick = () => {
+  document.querySelectorAll(`#${id} button`).forEach((x) => x.setAttribute('aria-pressed', x === bt)); fn(bt.dataset.v);
+  try { localStorage.setItem('ai-office-' + id, bt.dataset.v); } catch {}
+}));
+$('bNew').onclick = () => openNew();
+$('bOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+async function start(user) {
+  me = user;
+  gate.hidden = true; $('app').hidden = false;
+  await load();
+  $('hello').textContent = `嗨，${S.profiles.get(me.id)?.display_name || ''}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`;
+  if (!office) {
+    office = createOffice($('stage'), $('ov'));
+    $('load')?.remove();
+    seg('sMood', (v) => office.setMood(v)); seg('sPal', (v) => office.setPal(v)); seg('sView', (v) => office.setView(v));
+    for (const id of ['sMood', 'sPal', 'sView']) {
+      let v = null; try { v = localStorage.getItem('ai-office-' + id); } catch {}
+      if (v) document.querySelector(`#${id} button[data-v="${v}"]`)?.click();
+    }
+  }
+  render();
+  sb.channel('office')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (p) => { if (p.eventType === 'DELETE') S.tasks.delete(p.old.id); else S.tasks.set(p.new.id, p.new); render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, (p) => { if (p.eventType === 'DELETE') S.agents.delete(p.old.id); else S.agents.set(p.new.id, p.new); render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) S.profiles.set(p.new.id, p.new); render(); })
+    .subscribe();
+  setInterval(render, 15_000); // 更新「已執行幾分鐘」和離線狀態
+  setInterval(async () => { await load(); render(); }, 5 * 60_000); // 保險：定期整份重抓
+}
+
+/* ---------- 開機 ---------- */
+async function boot(session) {
+  if (!session) return loginScreen();
+  const user = session.user;
+  const { data: ok } = await sb.rpc('is_member');
+  if (!ok) {
+    showGate(`<p class="err">${esc(user.email)} 還不在成員名單裡。</p><p>請管理員把這個 email 加進 Supabase 的 members 表。</p><button id="gOut">登出</button>`);
+    $('gOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    return;
+  }
+  const { data: prof } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
+  if (!prof) return onboarding(user);
+  await sb.from('agents').upsert(KINDS.map((kind) => ({ owner: user.id, kind })), { onConflict: 'owner,kind', ignoreDuplicates: true });
+  start(user);
+}
+let booted = false;
+sb?.auth.onAuthStateChange((ev, session) => {
+  if (ev === 'SIGNED_OUT') { booted = false; return loginScreen(); }
+  if ((ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN') && !booted) { booted = !!session; setTimeout(() => boot(session), 0); }
+});

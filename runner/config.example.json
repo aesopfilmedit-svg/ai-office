@@ -1,0 +1,12 @@
+{
+  "supabaseUrl": "https://你的專案代號.supabase.co",
+  "supabaseAnonKey": "貼上 Supabase 的 anon public key",
+  "workspaceRoot": "~/ai-office-workspace",
+  "timeoutMinutes": 30,
+  "agents": {
+    "claude": { "enabled": true, "command": "claude", "permissionMode": "acceptEdits", "extraArgs": [] },
+    "codex":  { "enabled": true, "command": "codex", "sandbox": "workspace-write", "extraArgs": [] },
+    "gemini": { "enabled": true, "command": "gemini", "extraArgs": [] },
+    "gpt":    { "enabled": false, "model": "", "apiKeyEnv": "OPENAI_API_KEY" }
+  }
+}
