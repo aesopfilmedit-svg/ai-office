@@ -1,23 +1,27 @@
-import readline from 'node:readline/promises';
-import { stdin as input, stdout as output } from 'node:process';
+import readline from 'node:readline';
 import { loadConfig, makeClient } from './common.js';
 
+// 用「執行程式密碼」登入：先在網頁右上角「執行程式密碼」設定一組密碼。
 const cfg = loadConfig();
 const sb = makeClient(cfg);
-const rl = readline.createInterface({ input, output });
 
-const email = (await rl.question('登入用的 email：')).trim();
-const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-if (error) {
-  console.error('寄送驗證碼失敗：', error.message);
-  console.error('請確認這個 email 已經在網頁上登入過一次。');
-  process.exit(1);
-}
-const token = (await rl.question('信箱收到的 6 位數驗證碼：')).trim();
-const { data, error: e2 } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
+let muted = false;
+rl._writeToOutput = (s) => { if (!muted) process.stdout.write(s); else if (s !== '\r\n' && s !== '\n') process.stdout.write('*'); };
+const ask = (q, hide = false) => new Promise((resolve) => {
+  process.stdout.write(q);
+  muted = hide;
+  rl.question('', (a) => { muted = false; if (hide) process.stdout.write('\n'); resolve(a.trim()); });
+});
+
+const email = await ask('登入用的 email：');
+const password = await ask('執行程式密碼（在網頁上設定的那組）：', true);
 rl.close();
-if (e2 || !data.session) {
-  console.error('驗證失敗：', e2?.message || '沒有拿到登入資料');
+
+const { data, error } = await sb.auth.signInWithPassword({ email, password });
+if (error || !data.session) {
+  console.error('登入失敗：', error?.message || '沒有拿到登入資料');
+  console.error('請確認 email 正確，並且已經在網頁上設定過「執行程式密碼」。');
   process.exit(1);
 }
 console.log(`登入成功：${data.user.email}`);

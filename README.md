@@ -39,11 +39,7 @@
    ```
 4. **Authentication → Sign In / Providers → Email**：關掉「Allow new users to sign up」（只有你邀請的人能進來）。
 5. **Authentication → Users → Add user → Send invitation**：輸入你自己的 email 寄出邀請（之後同事也用這個方法加入）。
-6. **Authentication → Email Templates → Magic Link**：在信件內容裡加上一行驗證碼，執行程式登入時會用到：
-   ```html
-   <p>驗證碼：{{ .Token }}</p>
-   ```
-7. **Project Settings → API**：記下 **Project URL** 和 **anon public** key（這把 key 本來就是公開用的，安全由資料庫規則把關）。
+6. **Project Settings → API**（或 API Keys）：記下 **Project URL** 和 **anon public** key（新版介面叫 **Publishable key**，兩種都可以）（這把 key 本來就是公開用的，安全由資料庫規則把關）。
 
 > Supabase 後台的選單名稱偶爾會調整，如果找不到，搜尋上面粗體的關鍵字即可。
 
@@ -63,6 +59,8 @@
 
 ### 3. 在你的電腦上啟動執行程式
 
+先在網頁上按「**執行程式密碼**」設定一組密碼，執行程式會用 email ＋ 這組密碼登入。
+
 需要 [Node.js](https://nodejs.org) 20 以上，以及你要用的 AI 工具（已安裝並登入）：
 
 * Claude：[Claude Code](https://code.claude.com/docs)（指令 `claude`）
@@ -77,7 +75,7 @@ npm install
 cp config.example.json config.json   # Windows 用 copy
 # 打開 config.json，填入 supabaseUrl 和 supabaseAnonKey；不用的 AI 把 enabled 改成 false
 npm run check    # 檢查哪些 AI 工具找得到
-npm run login    # 輸入 email 和信裡的 6 位數驗證碼
+npm run login    # 輸入 email 和「執行程式密碼」（先在網頁右下角的「執行程式密碼」按鈕設定）
 npm start        # 開始等派工，視窗開著就會一直工作
 ```
 

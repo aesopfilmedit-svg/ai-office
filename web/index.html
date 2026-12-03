@@ -27,7 +27,7 @@
       <div class="seg" id="sMood"><button data-v="day" aria-pressed="false">午後</button><button data-v="dusk" aria-pressed="false">黃昏</button><button data-v="night" aria-pressed="true">夜晚</button></div>
       <div class="seg" id="sPal"><button data-v="studio" aria-pressed="true">深色木質</button><button data-v="nordic" aria-pressed="false">日系明亮</button></div>
       <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
-      <div class="act"><button class="pri" id="bNew">派工</button><button id="bOut">登出</button></div>
+      <div class="act"><button class="pri" id="bNew">派工</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
     </div>
   </section>
   <aside>
@@ -59,6 +59,18 @@
     <h3>結果</h3><pre id="tResult"></pre>
     <div class="row"><button type="button" id="tStop" hidden>停止這個任務</button><button type="button" class="pri" id="tClose">關閉</button></div>
   </div>
+</dialog>
+
+<!-- 執行程式密碼 -->
+<dialog id="dPw">
+  <form id="fPw" method="dialog">
+    <h2>設定執行程式密碼</h2>
+    <p class="hint" style="margin:0">你電腦上的執行程式用這組密碼登入（<code>npm run login</code>）。網頁本身還是用 email 登入信，不受影響。</p>
+    <label>新密碼（至少 8 個字）<input id="pw1" type="password" minlength="8" autocomplete="new-password" required></label>
+    <label>再輸入一次<input id="pw2" type="password" minlength="8" autocomplete="new-password" required></label>
+    <p id="pwMsg" class="hint"></p>
+    <div class="row"><button type="button" id="pwCancel">取消</button><button class="pri" id="pwGo">儲存</button></div>
+  </form>
 </dialog>
 
 <script type="module" src="/src/main.js"></script>

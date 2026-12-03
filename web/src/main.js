@@ -26,13 +26,7 @@ function loginScreen(msg = '') {
     $('lMsg').className = ''; $('lMsg').textContent = '寄送中…';
     const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
     if (error) { $('lMsg').className = 'err'; $('lMsg').textContent = '寄送失敗：這個 email 可能還沒被邀請。'; return; }
-    gBody.innerHTML = `<p>登入信已寄到 <b>${esc(email)}</b>。點信裡的連結就能進來；或輸入信中的 6 位數驗證碼：</p>
-    <form id="fCode"><input id="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="123456"><button class="pri">登入</button></form><p id="lMsg"></p>`;
-    $('fCode').onsubmit = async (e2) => {
-      e2.preventDefault();
-      const { error: e3 } = await sb.auth.verifyOtp({ email, token: $('lCode').value.trim(), type: 'email' });
-      if (e3) { $('lMsg').className = 'err'; $('lMsg').textContent = '驗證碼不對或已過期。'; }
-    };
+    gBody.innerHTML = `<p>登入信已寄到 <b>${esc(email)}</b>。打開信，點裡面的「Sign in」連結就會回到這裡並登入。</p><p>沒收到的話，看一下垃圾信件匣；或過一分鐘再試一次。</p>`;
   };
 }
 
@@ -193,6 +187,17 @@ const seg = (id, fn) => document.querySelectorAll(`#${id} button`).forEach((bt) 
   try { localStorage.setItem('ai-office-' + id, bt.dataset.v); } catch {}
 }));
 $('bNew').onclick = () => openNew();
+$('bPw').onclick = () => { $('pw1').value = ''; $('pw2').value = ''; $('pwMsg').textContent = ''; $('dPw').showModal(); };
+$('pwCancel').onclick = () => $('dPw').close();
+$('fPw').onsubmit = async (e) => {
+  e.preventDefault();
+  if ($('pw1').value !== $('pw2').value) { $('pwMsg').textContent = '兩次輸入的密碼不一樣。'; return; }
+  $('pwGo').disabled = true;
+  const { error } = await sb.auth.updateUser({ password: $('pw1').value });
+  $('pwGo').disabled = false;
+  $('pwMsg').textContent = error ? '儲存失敗：' + error.message : '已儲存！現在可以在電腦上執行 npm run login。';
+  if (!error) setTimeout(() => $('dPw').close(), 1800);
+};
 $('bOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 async function start(user) {
