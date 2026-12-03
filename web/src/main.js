@@ -208,8 +208,8 @@ async function start(user) {
   if (!office) {
     office = createOffice($('stage'), $('ov'));
     $('load')?.remove();
-    seg('sMood', (v) => office.setMood(v)); seg('sPal', (v) => office.setPal(v)); seg('sView', (v) => office.setView(v)); seg('sPix', (v) => office.setPix(v));
-    for (const id of ['sMood', 'sPal', 'sView', 'sPix']) {
+    seg('sPal', (v) => office.setPal(v)); seg('sView', (v) => office.setView(v));
+    for (const id of ['sPal', 'sView']) {
       let v = null; try { v = localStorage.getItem('ai-office-' + id); } catch {}
       if (v) document.querySelector(`#${id} button[data-v="${v}"]`)?.click();
     }
