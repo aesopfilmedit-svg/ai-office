@@ -136,7 +136,7 @@ async function runTask(task, slot) {
       }
     }
     // 告訴 AI 有哪些產圖、產影片的工具可以用
-    if (slot.kind === 'claude' || slot.kind === 'codex') prompt += `\n\n（工具提示：如果這件工作需要產生圖片或影片，你可以用已連結的 MCP 工具：openart（OpenArt）、higgsfield1 和 higgsfield2（兩個 Higgsfield 帳號，先用 higgsfield1，點數不夠再用 higgsfield2）。做完請在回覆裡附上成品的網址。不需要就忽略這段。）`;
+    if (slot.kind === 'claude' || slot.kind === 'codex') prompt += `\n\n（工具提示：如果這件工作需要產生圖片或影片，你可以用已連結的 MCP 工具：openart（OpenArt）、higgsfield1（Higgsfield）。做完請在回覆裡附上成品的網址。不需要就忽略這段。）`;
     // 額度不足交接：把上一位做到一半的進度交給接手的 AI
     if (task.handoffs > 0 && det?.result) prompt = `${prompt}\n\n（上一位 AI 做到一半額度用完了，以下是它的進度，請接著完成）\n-----\n${det.result.slice(0, 12000)}`;
     log(`▶ ${who} 的 ${KIND_NAME[slot.kind]} 開始：${task.title}`);

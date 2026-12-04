@@ -29,8 +29,8 @@ function run(command, args, { cwd, signal, env }) {
 const tail = (s, n = 400) => (s || '').trim().slice(-n);
 
 async function claude(prompt, cfg, ctx) {
-  // 產圖、產影片的工具（OpenArt、Higgsfield 兩個帳號）用 MCP 接在 Claude Code 上；沒裝的話這些名字不會有作用
-  const MEDIA_TOOLS = ['mcp__openart', 'mcp__higgsfield1', 'mcp__higgsfield2'];
+  // 產圖、產影片的工具（OpenArt、Higgsfield）用 MCP 接在 Claude Code 上；沒裝的話這些名字不會有作用
+  const MEDIA_TOOLS = ['mcp__openart', 'mcp__higgsfield1'];
   const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--permission-mode', cfg.permissionMode || 'acceptEdits', ...(cfg.extraArgs || []), '--allowedTools', ...(cfg.mediaTools || MEDIA_TOOLS)];
   const r = await run(cfg.command || 'claude', args, ctx);
   const events = [];
