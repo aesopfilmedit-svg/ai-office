@@ -135,8 +135,11 @@ async function runTask(task, slot) {
         if (pd?.result) prompt = `這是一件接力工作。前一棒（${KIND_NAME[pk] || 'AI'}）已經完成，它的結果如下：\n-----\n${pd.result.slice(0, 12000)}\n-----\n\n現在輪到你，你這一棒要做的是：\n${prompt}`;
       }
     }
+    // 產圖／產影片：先估點數，等主人確認後才真的產
+    const media = task.spec?.media;
+    if (media) prompt = await mediaPrompt(task, prompt);
     // 告訴 AI 有哪些產圖、產影片的工具可以用
-    if (slot.kind === 'claude' || slot.kind === 'codex') prompt += `\n\n（工具提示：如果這件工作需要產生圖片或影片，你可以用已連結的 MCP 工具：openart（OpenArt）、higgsfield1（Higgsfield）。做完請在回覆裡附上成品的網址。不需要就忽略這段。）`;
+    else if (slot.kind === 'claude' || slot.kind === 'codex') prompt += `\n\n（工具提示：如果這件工作需要產生圖片或影片，你可以用已連結的 MCP 工具：openart（OpenArt）、higgsfield1（Higgsfield）。做完請在回覆裡附上成品的網址。不需要就忽略這段。）`;
     // 額度不足交接：把上一位做到一半的進度交給接手的 AI
     if (task.handoffs > 0 && det?.result) prompt = `${prompt}\n\n（上一位 AI 做到一半額度用完了，以下是它的進度，請接著完成）\n-----\n${det.result.slice(0, 12000)}`;
     log(`▶ ${who} 的 ${KIND_NAME[slot.kind]} 開始：${task.title}`);
@@ -154,6 +157,18 @@ async function runTask(task, slot) {
     busy.delete(task.agent_id);
   }
   const { data: cur } = await sb.from('tasks').select('status').eq('id', task.id).single();
+  // 估價階段結束：停在「等你確認」，不算完成
+  if (task.spec?.media && !task.spec.approved && status === 'done' && cur?.status !== 'cancelled') {
+    const m = result.match(/ESTIMATE\s*(\{[^}]*\})/); let est = {};
+    try { est = JSON.parse(m?.[1] || '{}'); } catch {}
+    const clean = result.replace(/ESTIMATE\s*\{[^}]*\}/, '').trim();
+    await sb.from('task_details').update({ result: clean.slice(0, 20000) }).eq('task_id', task.id);
+    const cost = est.cost ?? null, bal = est.balance ?? null, cap = task.spec.cap ?? null;
+    await sb.from('tasks').update({ status: 'review', spec: { ...task.spec, estimate: { cost, balance: bal, at: Date.now() } },
+      note: `預估 ${cost ?? '?'} 點${bal != null ? `・剩 ${bal} 點` : ''}${cap != null && cost != null && cost > cap ? `・超過上限 ${cap} 點` : ''}・等你確認` }).eq('id', task.id);
+    log(`💰 ${who} 的產圖工作估價完成，等確認：${task.title}`);
+    tick(); return;
+  }
   await sb.from('task_details').update({ result: result.slice(0, 20000) }).eq('task_id', task.id);
   // 做到一半額度用完：交給同一個人的另一個 AI 接手
   if (status === 'failed' && cur?.status !== 'cancelled' && !abort.signal.aborted && QUOTA_RE.test(`${note || ''} ${result.slice(-500)}`) && (task.handoffs || 0) < 2) {
@@ -170,6 +185,49 @@ async function runTask(task, slot) {
   if (task.chain) await advanceChain(task, cur?.status === 'cancelled' ? 'cancelled' : status);
   log(`${status === 'done' ? '✔' : '✖'} ${who} 的 ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
   tick();
+}
+
+// ---------- 產圖／產影片 ----------
+const SERVICE = {
+  openart: { tool: 'openart', name: 'OpenArt',
+    balance: 'openart_account_get', cost: 'openart_model_cost（帶 model、mode、params）',
+    upload: '先用 openart_upload_sign 取得上傳網址，用 curl 下載上面的檔案再 PUT 上去，接著 openart_upload_metadata_get 等它被接受，拿到 {type:"image", id, label}；起始畫面放 params.startFrame、結尾畫面放 params.endFrame、其他參考放 params.visualReferences 陣列',
+    gen: (k) => `openart_generate_${k}（model、mode、params）送出，接著用 openart_creation_wait(historyId) 等到完成（影片可能要叫好幾次）` },
+  higgsfield: { tool: 'higgsfield1', name: 'Higgsfield',
+    balance: 'balance', cost: (k) => `estimate_${k}_cost（params 跟產生時完全一樣）`,
+    upload: '先用 media_import_url 把上面的檔案網址匯入（或 media_upload → curl PUT → media_confirm），拿到 media_id，放進 params.medias：[{value: media_id, role: 角色}]；不能直接放網址',
+    gen: (k) => `generate_${k}（params 裡放 model 與下面的參數）送出，再用 jobs_wait 等到完成` },
+};
+const ROLE = { ref: '參考', start: '起始畫面', end: '結尾畫面', start_image: '起始畫面', end_image: '結尾畫面', image_references: '參考圖', video_references: '參考影片', audio_references: '參考聲音', mask: '遮罩' };
+async function mediaPrompt(task, base) {
+  const m = task.spec.media, sv = SERVICE[m.service] || SERVICE.openart, k = m.kind === 'video' ? 'video' : 'image';
+  const params = { ...(m.params || m.options || {}) };
+  const refs = [];
+  for (const r of task.spec.refs || []) {
+    const { data } = await sb.storage.from('attachments').createSignedUrl(r.path, 7200);
+    if (data?.signedUrl) refs.push(`- 角色 ${r.role}（${ROLE[r.role] || r.role}），檔名 ${r.name}：${data.signedUrl}`);
+  }
+  let desc = base;
+  if (m.style) desc += `\n風格：${m.style}`;
+  if (m.negative) desc += `\n不要出現：${m.negative}`;
+  const cost = typeof sv.cost === 'function' ? sv.cost(k) : sv.cost;
+  const what = `平台：${sv.name}（MCP 工具伺服器 ${sv.tool}）
+要產生：${k === 'video' ? '影片' : '圖片'}
+模型 id：${m.model || '（主人沒指定，請依描述挑一個最適合、價格合理的）'}${m.mode ? `\nmode：${m.mode}` : ''}
+主人選定的參數（照抄進 params，沒列出的用平台預設，不要自己改）：${JSON.stringify(params)}
+${refs.length ? `參考檔（網址兩小時內有效）：\n${refs.join('\n')}\n上傳方式：${sv.upload}\n` : ''}描述（prompt，可以潤飾成更具體的英文描述，但不要改變意思）：
+${desc}`;
+  if (!task.spec.approved) return `這是一件產圖／產影片工作的「估價」階段。絕對不要產生任何圖片或影片，也不要上傳檔案或做任何會扣點數的事。
+請用 ${sv.tool} 的工具：1) 用 ${sv.balance} 查帳號剩多少點；2) 用 ${cost} 估這次要花多少點；3) 檢查參數是否有這個模型不支援的地方，有的話說明要怎麼改。
+用繁體中文簡短回報，最後一行一定要輸出：ESTIMATE {"cost": 數字或 null, "balance": 數字或 null}
+
+${what}`;
+  const cap = task.spec.cap;
+  return `這是一件產圖／產影片工作，主人已經確認點數，請開始產生。
+步驟：${refs.length ? '先上傳參考檔；' : ''}再用 ${cost} 確認價格${cap != null ? `，總共超過 ${cap} 點就停下來說明，不要產生` : ''}；然後用 ${sv.gen(k)}。
+做好後用繁體中文簡短回報花了多少點，並把每個成品的直接下載網址各放一行（只貼網址）。
+
+${what}`;
 }
 
 // ---------- 接力 & 交接 ----------

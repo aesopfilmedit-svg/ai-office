@@ -1,12 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { createOffice, TEAMS, KINDS, TC, FAMILIES, FICON } from './office.js';
+import { CATALOG, ROLE_NAME } from './media.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const hm = (t) => new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
 const span = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分` : `${Math.floor(s / 3600)} 小時 ${Math.floor((s % 3600) / 60)} 分`; };
 const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-const STATUS = { waiting: '等前一棒', queued: '排隊中', running: '執行中', done: '完成', failed: '失敗', cancelled: '已取消' };
+const STATUS = { waiting: '等前一棒', review: '等你確認點數', queued: '排隊中', running: '執行中', done: '完成', failed: '失敗', cancelled: '已取消' };
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const gate = $('gate'), gBody = $('gBody');
@@ -62,7 +63,7 @@ async function load() {
     sb.from('profiles').select('*'),
     sb.from('agents').select('*').order('created_at'),
     sb.from('tasks').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(300),
-    sb.from('tasks').select('*').in('status', ['waiting', 'queued', 'running']),
+    sb.from('tasks').select('*').in('status', ['waiting', 'queued', 'review', 'running']),
   ]);
   S.profiles = new Map((p.data || []).map((x) => [x.id, x]));
   S.agents = new Map((a.data || []).map((x) => [x.id, x]));
@@ -103,8 +104,9 @@ function agentView() {
     const ts = [...S.tasks.values()].filter((t) => t.agent_id === a.id);
     const run = ts.find((t) => t.status === 'running'), q = ts.find((t) => t.status === 'queued');
     // 接力：正在做第幾步，或是排在下一棒
+    const rv = ts.find((t) => t.status === 'review');
     const cur = run || q, cs = cur?.chain ? chainOf(cur.chain) : null;
-    let relay = cs ? { label: `接力 ${cs.indexOf(cur) + 1}/${cs.length}` } : null;
+    let relay = cs ? { label: `接力 ${cs.indexOf(cur) + 1}/${cs.length}` } : rv ? { label: '💰 等你確認點數' } : null;
     if (!relay) { const w = ts.find((t) => t.status === 'waiting'); const ws = w && chainOf(w.chain); const act = ws?.find((t) => t.status === 'running' || t.status === 'queued');
       if (act && ws.filter((t) => t.status === 'waiting')[0] === w) relay = { label: '下一棒', from: act.agent_id }; }
     const state = run ? 'working' : q ? 'queued' : online(a) ? 'idle' : 'offline';
@@ -153,7 +155,7 @@ function render() {
       : t.status === 'done' ? `完成・用時 ${span(new Date(t.finished_at) - new Date(t.started_at))}`
       : t.status === 'queued' ? '排隊中' + (t.note ? '・' + t.note : '') : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
     const ch = t.chain ? chainOf(t.chain) : null, chTag = ch && ch.length > 1 ? `<small class="rl">接力 ${ch.indexOf(t) + 1}/${ch.length}</small>` : '';
-    return `<li class="${t.status === 'running' ? 'run' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
+    return `<li class="${t.status === 'running' ? 'run' : ''} ${t.status === 'review' ? 'rv' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
     <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span>${t.created_by && t.created_by !== t.owner ? `<small class="by">${esc(t.created_by === me.id ? '你' : S.profiles.get(t.created_by)?.display_name || '同事')} 派的</small>` : ''}</div>
     <div class="lx">${chTag}${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
@@ -197,19 +199,95 @@ function dispatchable() {
     .sort((x, y) => (y.mine - x.mine) || x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
 }
 function autoAgent() { const mine = nOpts.filter((v) => v.mine && v.state !== 'offline'); return (mine.sort((x, y) => quotaLeft(y.a) - quotaLeft(x.a))[0] || nOpts[0])?.id; }
+const ASPECT = { '1:1': '1:1 方形', '16:9': '16:9 橫的', '9:16': '9:16 直的', '4:3': '4:3', '3:4': '3:4', '21:9': '21:9 寬螢幕', '2:3': '2:3', '3:2': '3:2', '4:5': '4:5', '5:4': '5:4' };
+const sel = (k, vals, cur, label = (v) => v, any = '讓 AI 決定') => `<select data-k="${k}"><option value="">${any}</option>${vals.map((v) => `<option value="${esc(v)}" ${String(v) === String(cur ?? '') ? 'selected' : ''}>${esc(label(v))}</option>`).join('')}</select>`;
+function newMedia() { return { service: 'openart', kind: 'image', model: '', mode: '', params: {}, style: '', negative: '', cap: '', files: [] }; }
+function mediaModel(md) { return (CATALOG[md.service]?.[md.kind] || []).find((m) => m.id === md.model); }
+function mediaMode(md) { const m = mediaModel(md); return m?.modes.find((x) => x.id === md.mode) || m?.modes[0]; }
+function pickModel(md, id) {
+  md.model = id; md.params = {}; const m = mediaModel(md);
+  md.mode = (md.files.length && m?.modes.find((x) => x.refs)?.id) || m?.modes[0]?.id || '';
+  fixRoles(md);
+}
+function fixRoles(md) { const roles = mediaMode(md)?.refs?.roles || ['ref']; md.files.forEach((x, j) => { if (!roles.includes(x.role)) x.role = roles[Math.min(j, roles.length - 1)]; }); }
+const show = (v) => v === true ? '開' : v === false ? '關' : String(v);
+function fieldHtml(x, v) {
+  const f = (html) => `<label class="mf"><span>${esc(x.label)}</span>${html}</label>`, dv = x.def !== undefined && x.def !== null && x.def !== '' ? `預設 ${show(x.def)}` : '平台預設';
+  if (x.type === 'enum') return f(sel('p:' + x.key, x.values, v, (y) => ASPECT[y] || show(y), dv));
+  if (x.type === 'bool') return f(sel('p:' + x.key, [true, false], v, show, dv));
+  const rng = x.min != null || x.max != null ? `${x.min ?? ''}–${x.max ?? ''}` : '';
+  return f(`<input data-k="p:${x.key}" type="${x.type === 'text' ? 'text' : 'number'}" ${x.min != null ? `min="${x.min}"` : ''} ${x.max != null ? `max="${x.max}"` : ''} ${x.type === 'num' ? 'step="any"' : ''} value="${esc(v ?? '')}" placeholder="${esc([dv, rng].filter(Boolean).join('・'))}">`);
+}
+function priceHint(md) {
+  const md2 = mediaMode(md); if (!md2?.cr) return '';
+  const n = +(md.params.imageCount ?? md.params.videoCount ?? md2.fields.find((x) => x.key === 'imageCount' || x.key === 'videoCount')?.def ?? 1) || 1;
+  return `價目表：每次約 ${md2.cr} 點${n > 1 ? ` × ${n} = 約 ${md2.cr * n} 點` : ''}（秒數、解析度會讓價格變動，實際以送出後的估價為準）`;
+}
+function mediaForm(md) {
+  const sv = CATALOG[md.service], models = sv?.[md.kind] || [], m = mediaModel(md), mo = mediaMode(md);
+  const f = (label, html) => `<label class="mf"><span>${label}</span>${html}</label>`;
+  const hasNeg = mo?.fields.some((x) => x.key === 'negativePrompt');
+  const roles = mo?.refs?.roles || [];
+  return `<div class="mform">
+   <div class="seg2">${Object.entries(CATALOG).map(([k, v]) => `<button type="button" data-k="svc" data-v="${k}" class="${md.service === k ? 'on' : ''}">${v.name}${v.balance != null ? `<small>剩 ${Math.round(v.balance)} 點</small>` : ''}</button>`).join('')}</div>
+   <div class="seg2">${[['image', '🖼️ 圖片'], ['video', '🎬 影片']].map(([k, n]) => `<button type="button" data-k="mk" data-v="${k}" class="${md.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+   <div class="mgrid">
+    ${f('模型', sel('model', models.map((x) => x.id), md.model, (id) => { const x = models.find((y) => y.id === id); return `${x.name}${x.sub && x.sub !== x.name ? `（${x.sub}）` : ''}${x.cr ? `・${x.cr} 點起` : ''}`; }, `讓 AI 依描述挑選（${models.length} 個可選）`))}
+    ${m && m.modes.length > 1 ? f('做法', `<select data-k="mode">${m.modes.map((x) => `<option value="${x.id}" ${x.id === mo.id ? 'selected' : ''}>${esc(x.name)}${x.cr ? `・${x.cr} 點` : ''}</option>`).join('')}</select>`) : ''}
+    ${mo ? mo.fields.map((x) => fieldHtml(x, md.params[x.key])).join('') : ''}
+    ${f('風格', `<input data-k="style" value="${esc(md.style)}" placeholder="例如：水彩、電影感（可留空）">`)}
+    ${hasNeg ? '' : f('不要出現', `<input data-k="negative" value="${esc(md.negative)}" placeholder="例如：文字、浮水印（可留空）">`)}
+    ${f('點數上限', `<input data-k="cap" type="number" min="0" value="${esc(md.cap)}" placeholder="這件工作最多花幾點">`)}
+   </div>
+   ${m ? '' : '<p class="hint">先選模型，就會出現這個模型能調的所有參數。</p>'}
+   ${priceHint(md) ? `<p class="hint">💰 ${priceHint(md)}</p>` : ''}
+   <div class="refs">${md.files.map((x, j) => `<span class="ref">${x.file.type.startsWith('image/') ? `<img src="${x.url}" alt="">` : x.file.type.startsWith('video/') ? '🎬' : x.file.type.startsWith('audio/') ? '🎵' : '📎'}<small>${esc(x.file.name)}</small>
+     ${roles.length > 1 ? `<select data-k="role" data-j="${j}">${roles.map((r) => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${esc(ROLE_NAME[r] || r)}</option>`).join('')}</select>` : roles.length ? `<small>${esc(ROLE_NAME[roles[0]] || roles[0])}</small>` : ''}
+     <button type="button" data-k="rmf" data-j="${j}">✕</button></span>`).join('')}
+    <label class="upl">＋ 範例圖／參考檔<input type="file" data-k="file" multiple accept="image/*,video/*,audio/*" hidden></label></div>
+   ${mo && !mo.refs && md.files.length ? `<p class="hint warn">這個${m.modes.length > 1 ? '做法' : '模型'}不吃參考檔${m.modes.some((x) => x.refs) ? '，請把「做法」改成有參考的那種' : '，請換模型或拿掉檔案'}。</p>` : ''}
+   ${mo?.refs?.need && !md.files.length ? `<p class="hint warn">這個做法一定要放參考檔（${esc(roles.map((r) => ROLE_NAME[r] || r).join('／'))}）。</p>` : ''}
+   ${mo?.refs?.max && md.files.length > mo.refs.max ? `<p class="hint warn">這個做法最多放 ${mo.refs.max} 個參考檔。</p>` : ''}
+   <p class="hint">送出後會先估要花多少點數，你按「確認」才會真的開始產。檔案每個最大 50MB。</p></div>`;
+}
+function setParam(md, key, raw) {
+  const x = mediaMode(md)?.fields.find((y) => y.key === key); if (!x) return;
+  if (raw === '') { delete md.params[key]; return; }
+  if (x.type === 'enum' || x.type === 'bool') md.params[key] = (x.type === 'bool' ? [true, false] : x.values).find((v) => String(v) === raw);
+  else if (x.type === 'text') md.params[key] = raw;
+  else { let n = +raw; if (isNaN(n)) return; if (x.type === 'int') n = Math.round(n); md.params[key] = n; }
+}
 function drawSteps() {
   const many = nSteps.length > 1;
   $('nSteps').innerHTML = nSteps.map((st, i) => `<div class="stp" data-i="${i}">
     <div class="sh">${many ? `<b>第 ${i + 1} 步</b>` : '<b>交給誰</b>'}<select data-k="ag">${agOpts(st.ag)}</select>
     ${many ? `<span class="mv"><button type="button" data-k="up" ${i ? '' : 'disabled'} title="往前">↑</button><button type="button" data-k="dn" ${i < nSteps.length - 1 ? '' : 'disabled'} title="往後">↓</button><button type="button" data-k="rm" title="刪掉這一步">✕</button></span>` : ''}</div>
-    <textarea data-k="p" rows="${many ? 3 : 6}" maxlength="20000" placeholder="${i ? '這一步要做什麼（會拿到前一步的結果）' : '寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。'}">${esc(st.p)}</textarea></div>`).join('');
+    <div class="seg2 ty"><button type="button" data-k="ty" data-v="text" class="${st.media ? '' : 'on'}">✍️ 一般工作</button><button type="button" data-k="ty" data-v="media" class="${st.media ? 'on' : ''}">🎨 產圖／產影片</button></div>
+    ${st.media ? mediaForm(st.media) : ''}
+    <textarea data-k="p" rows="${st.media ? 3 : many ? 3 : 6}" maxlength="20000" placeholder="${st.media ? (i ? '畫面描述（留空就用前一步的結果當描述）' : '畫面描述：想要什麼樣的圖或影片') : i ? '這一步要做什麼（會拿到前一步的結果）' : '寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。'}">${esc(st.p)}</textarea></div>`).join('');
   const off = nSteps.some((st) => nOpts.find((v) => v.id === st.ag)?.state === 'offline');
   $('nWarn').hidden = !off; $('nWarn').textContent = '有 AI 還沒上線：輪到它時工作會先排隊，等它連結好才會開始。';
 }
-$('nSteps').addEventListener('input', (e) => { const i = +e.target.closest('.stp')?.dataset.i; if (e.target.dataset.k === 'p') nSteps[i].p = e.target.value; });
-$('nSteps').addEventListener('change', (e) => { const i = +e.target.closest('.stp')?.dataset.i; if (e.target.dataset.k === 'ag') { nSteps[i].ag = e.target.value; drawSteps(); } });
+$('nSteps').addEventListener('input', (e) => { const i = +e.target.closest('.stp')?.dataset.i, k = e.target.dataset.k, st = nSteps[i]; if (!st || !k) return;
+  if (k === 'p') st.p = e.target.value; else if (!st.media) return; else if (k === 'cap' || k === 'style' || k === 'negative') st.media[k] = e.target.value; else if (k.startsWith('p:') && e.target.tagName === 'INPUT') setParam(st.media, k.slice(2), e.target.value); });
+$('nSteps').addEventListener('change', (e) => { const i = +e.target.closest('.stp')?.dataset.i, k = e.target.dataset.k, st = nSteps[i]; if (!st || !k) return;
+  if (k === 'ag') st.ag = e.target.value;
+  else if (k === 'model') pickModel(st.media, e.target.value);
+  else if (k === 'mode') { st.media.mode = e.target.value; st.media.params = {}; fixRoles(st.media); }
+  else if (k.startsWith('p:') && e.target.tagName === 'SELECT') setParam(st.media, k.slice(2), e.target.value);
+  else if (k === 'role') st.media.files[+e.target.dataset.j].role = e.target.value;
+  else if (k === 'file') { for (const file of e.target.files) { if (file.size > 50 * 1024 * 1024) { $('nWarn').hidden = false; $('nWarn').textContent = `「${file.name}」超過 50MB，沒有加進來。`; continue; } st.media.files.push({ file, role: 'ref', url: URL.createObjectURL(file) }); }
+    const m = mediaModel(st.media); if (m && !mediaMode(st.media)?.refs) { const r = m.modes.find((x) => x.refs); if (r) { st.media.mode = r.id; st.media.params = {}; } } fixRoles(st.media); }
+  else if (k.startsWith('p:') || k === 'cap' || k === 'style' || k === 'negative') return;
+  else return;
+  drawSteps(); });
 $('nSteps').addEventListener('click', (e) => {
   const k = e.target.dataset?.k, i = +e.target.closest('.stp')?.dataset.i; if (!k || isNaN(i)) return;
+  const st = nSteps[i], v = e.target.dataset.v;
+  if (k === 'ty') { st.media = v === 'media' ? st.media || newMedia() : null; if (st.media && !nOpts.find((x) => x.id === st.ag && KINDS[x.team] === 'claude')) st.ag = nOpts.find((x) => x.mine && KINDS[x.team] === 'claude')?.id || st.ag; drawSteps(); return; }
+  if (k === 'svc') { st.media.service = v; pickModel(st.media, ''); drawSteps(); return; }
+  if (k === 'mk') { st.media.kind = v; pickModel(st.media, ''); drawSteps(); return; }
+  if (k === 'rmf') { st.media.files.splice(+e.target.dataset.j, 1); fixRoles(st.media); drawSteps(); return; }
   if (k === 'up' && i) [nSteps[i - 1], nSteps[i]] = [nSteps[i], nSteps[i - 1]];
   else if (k === 'dn' && i < nSteps.length - 1) [nSteps[i + 1], nSteps[i]] = [nSteps[i], nSteps[i + 1]];
   else if (k === 'rm') nSteps.splice(i, 1); else return;
@@ -227,12 +305,26 @@ $('fNew').onsubmit = async (e) => {
   const title = $('nTitle').value.trim(); if (!title || !nSteps.length) return;
   const steps = nSteps.map((st) => ({ ...st, id: st.ag === 'auto' ? autoAgent() : st.ag })).map((st) => ({ ...st, a: S.agents.get(st.id) }));
   if (steps.some((st) => !st.a)) return;
+  const bad = nSteps.find((st) => st.media && mediaModel(st.media) && mediaMode(st.media)?.refs?.need && !st.media.files.length);
+  if (bad) { $('nWarn').hidden = false; $('nWarn').textContent = '有一步選的做法一定要放參考檔，請先加檔案或換做法。'; return; }
   $('nGo').disabled = true;
   const chain = steps.length > 1 ? Date.now() * 1000 + Math.floor(Math.random() * 1000) : null;
   let error = null; const made = [];
   // 先放好後面的步驟（等前一棒），最後才讓第 1 步開工
   for (let i = steps.length - 1; i >= 0 && !error; i--) {
     const st = steps[i], row = { agent_id: st.id, owner: st.a.owner, created_by: me.id, title, status: i ? 'waiting' : 'queued' };
+    if (st.media) {
+      const refs = [];
+      for (const x of st.media.files) {
+        const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${x.file.name.replace(/[^\w.\-]+/g, '_').slice(-60)}`;
+        const up = await sb.storage.from('attachments').upload(path, x.file, { contentType: x.file.type || undefined });
+        if ((error = up.error)) break;
+        refs.push({ path, name: x.file.name, type: x.file.type, role: x.role });
+      }
+      if (error) break;
+      const md = st.media;
+      row.spec = { media: { service: md.service, kind: md.kind, model: md.model || null, mode: md.model ? mediaMode(md)?.id : null, params: md.params, style: md.style.trim(), negative: md.negative.trim() }, cap: md.cap !== '' ? +md.cap : null, refs, approved: false };
+    }
     if (chain) Object.assign(row, { chain, step: i + 1, steps: steps.length });
     const r = await sb.from('tasks').insert(row).select().single();
     if ((error = r.error)) break;
@@ -243,7 +335,7 @@ $('fNew').onsubmit = async (e) => {
   $('nGo').disabled = false;
   if (error) {
     if (made.length) await sb.from('tasks').update({ status: 'cancelled', note: '送出失敗' }).in('id', made.map((t) => t.id));
-    $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message.includes('status') || error.message.includes('chain') ? '資料庫需要先更新（接力功能）。' : error.message); return;
+    $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message.includes('status') || error.message.includes('chain') || error.message.includes('spec') || /bucket/i.test(error.message) ? '資料庫需要先更新（請執行升級 5 的 SQL）。' : error.message); return;
   }
   made.forEach((t) => S.tasks.set(t.id, t)); render(); $('dNew').close();
 };
@@ -258,12 +350,29 @@ async function showTask(id) {
   $('tMeta').textContent = `${STATUS[t.status]}・建立 ${hm(t.created_at)}${t.started_at ? '・開始 ' + hm(t.started_at) : ''}${t.finished_at ? '・結束 ' + hm(t.finished_at) : ''}${t.cost_usd != null ? '・花費約 US$' + Number(t.cost_usd).toFixed(3) : ''}${t.note ? '・' + t.note : ''}`;
   $('tPrompt').textContent = '讀取中…'; $('tResult').textContent = '';
   $('tStop').hidden = !(t.status === 'queued' || t.status === 'running' || t.status === 'waiting');
-  drawChain();
+  if (t.status === 'review') $('tStop').hidden = true;
+  drawChain(); drawReview(t); $('tMedia').innerHTML = '';
   $('dTask').showModal();
   const { data } = await sb.from('task_details').select('prompt,result').eq('task_id', id).maybeSingle();
   $('tPrompt').textContent = data?.prompt || '（沒有）';
   $('tResult').textContent = data?.result || (t.status === 'running' ? '還在執行中…' : '（沒有結果）');
+  // 成品預覽：結果裡的圖片、影片網址
+  const urls = [...new Set((data?.result || '').match(/https?:\/\/[^\s)<>"'\]]+/g) || [])];
+  $('tMedia').innerHTML = urls.filter((u) => /\.(png|jpe?g|webp|gif|mp4|webm|mov)(\?|$)/i.test(u) || /openart|higgsfield|cloudfront|r2\.dev|storage/i.test(u)).slice(0, 12).map((u) =>
+    /\.(mp4|webm|mov)(\?|$)/i.test(u) ? `<a href="${esc(u)}" target="_blank" rel="noopener"><video src="${esc(u)}" muted loop playsinline controls></video></a>` : `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="成品" loading="lazy" onerror="this.parentNode.classList.add('bad')"></a>`).join('');
 }
+function drawReview(t) {
+  const on = t.status === 'review'; $('tReview').hidden = !on; if (!on) return;
+  const e = t.spec?.estimate || {}, cap = t.spec?.cap;
+  $('tEst').textContent = `預估要花 ${e.cost ?? '（查不到）'} 點${e.balance != null ? `，帳號還剩 ${e.balance} 點` : ''}${cap != null ? `，你設的上限是 ${cap} 點` : ''}。確認後才會開始產。`;
+}
+$('tOk').onclick = async () => { const t = S.tasks.get(openTask); if (!t) return;
+  const r = await sb.from('tasks').update({ status: 'queued', spec: { ...t.spec, approved: true }, note: '已確認點數' }).eq('id', t.id).eq('status', 'review').select().single();
+  if (!r.error) { S.tasks.set(t.id, r.data); render(); } $('dTask').close(); };
+$('tNo').onclick = async () => { const t = S.tasks.get(openTask); if (!t) return;
+  await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '估價後不產' }).eq('id', t.id).eq('status', 'review');
+  if (t.chain) await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '接力已停止' }).eq('chain', t.chain).eq('status', 'waiting');
+  $('dTask').close(); };
 function drawChain() {
   const t = S.tasks.get(openTask); const ch = t?.chain ? chainOf(t.chain) : [];
   $('tChain').hidden = !t?.chain; if (!t?.chain) return;

@@ -59,7 +59,8 @@
     <h2 id="tTitle"></h2>
     <p id="tMeta" class="hint"></p>
     <h3>交代的內容</h3><pre id="tPrompt"></pre>
-    <h3>結果</h3><pre id="tResult"></pre>
+    <div id="tReview" class="review" hidden><b id="tEst"></b><div class="row"><button type="button" id="tNo">不要了</button><button type="button" class="pri" id="tOk">確認，開始產</button></div></div>
+    <h3>結果</h3><div id="tMedia" class="gal"></div><pre id="tResult"></pre>
     <div id="tChain" hidden><h3>接力順序</h3><ol id="tSteps" class="steps"></ol>
       <div class="sa"><select id="tAddAg"></select><textarea id="tAddP" rows="2" maxlength="20000" placeholder="新的一步要做什麼"></textarea><button type="button" id="tAdd">＋ 加在最後</button></div>
       <p id="tChErr" class="hint"></p></div>
