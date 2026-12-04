@@ -124,8 +124,19 @@ async function runTask(task, slot) {
   let status = 'failed', note = null, result = '', cost = null;
   const who = names.get(task.owner) || '';
   try {
-    const { data: det } = await sb.from('task_details').select('prompt').eq('task_id', task.id).maybeSingle();
-    const prompt = det?.prompt?.trim() || task.title;
+    const { data: det } = await sb.from('task_details').select('prompt,result').eq('task_id', task.id).maybeSingle();
+    let prompt = det?.prompt?.trim() || task.title;
+    // 接力：把前一步的結果交給這一步
+    if (task.chain) {
+      const { data: prev } = await sb.from('tasks').select('id,agent_id,step').eq('chain', task.chain).eq('status', 'done').lt('step', task.step).order('step', { ascending: false }).limit(1).maybeSingle();
+      if (prev) {
+        const { data: pd } = await sb.from('task_details').select('result').eq('task_id', prev.id).maybeSingle();
+        const pk = ready.get(prev.agent_id)?.kind;
+        if (pd?.result) prompt = `這是一件接力工作。前一棒（${KIND_NAME[pk] || 'AI'}）已經完成，它的結果如下：\n-----\n${pd.result.slice(0, 12000)}\n-----\n\n現在輪到你，你這一棒要做的是：\n${prompt}`;
+      }
+    }
+    // 額度不足交接：把上一位做到一半的進度交給接手的 AI
+    if (task.handoffs > 0 && det?.result) prompt = `${prompt}\n\n（上一位 AI 做到一半額度用完了，以下是它的進度，請接著完成）\n-----\n${det.result.slice(0, 12000)}`;
     log(`▶ ${who} 的 ${KIND_NAME[slot.kind]} 開始：${task.title}`);
     const r = await EXECUTORS[slot.kind](prompt, slot.cfg, { cwd: slot.dir, signal: abort.signal, env: slot.env });
     result = r.result || '';
@@ -141,12 +152,51 @@ async function runTask(task, slot) {
     busy.delete(task.agent_id);
   }
   const { data: cur } = await sb.from('tasks').select('status').eq('id', task.id).single();
+  await sb.from('task_details').update({ result: result.slice(0, 20000) }).eq('task_id', task.id);
+  // 做到一半額度用完：交給同一個人的另一個 AI 接手
+  if (status === 'failed' && cur?.status !== 'cancelled' && !abort.signal.aborted && QUOTA_RE.test(`${note || ''} ${result.slice(-500)}`) && (task.handoffs || 0) < 2) {
+    const alt = await altAgent(task.agent_id);
+    if (alt) {
+      const { error } = await sb.from('tasks').update({ status: 'queued', agent_id: alt, started_at: null, handoffs: (task.handoffs || 0) + 1, note: `${KIND_NAME[slot.kind]} 額度用完，交接給 ${KIND_NAME[ready.get(alt).kind]}` }).eq('id', task.id);
+      if (!error) { log(`🔁 ${who} 的 ${KIND_NAME[slot.kind]} 額度用完，交接給 ${KIND_NAME[ready.get(alt).kind]}：${task.title}`);
+      tick(); return; }
+    }
+  }
   if (cur?.status !== 'cancelled') {
     await sb.from('tasks').update({ status, note, cost_usd: cost, finished_at: new Date().toISOString() }).eq('id', task.id);
   }
-  await sb.from('task_details').update({ result: result.slice(0, 20000) }).eq('task_id', task.id);
+  if (task.chain) await advanceChain(task, cur?.status === 'cancelled' ? 'cancelled' : status);
   log(`${status === 'done' ? '✔' : '✖'} ${who} 的 ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
   tick();
+}
+
+// ---------- 接力 & 交接 ----------
+const QUOTA_RE = /usage limit|rate.?limit|quota|limit reached|額度|429|too many requests/i;
+async function quotaLow(agentId) {
+  const { data } = await sb.from('agents').select('quota').eq('id', agentId).maybeSingle();
+  const q = data?.quota, now = Date.now() / 1000;
+  return ['five_hour', 'seven_day'].some((k) => q?.[k] && q[k].used >= 95 && (!q[k].resets_at || q[k].resets_at > now));
+}
+// 同一個人、另一個已連結而且還有額度的 AI（依主人設定的交接順序）
+async function altAgent(agentId) {
+  const me = ready.get(agentId); if (!me) return null;
+  const { data: prof } = await sb.from('profiles').select('handoff_order').eq('id', me.agent.owner).maybeSingle();
+  const order = Array.isArray(prof?.handoff_order) && prof.handoff_order.length ? prof.handoff_order : ['claude', 'codex'];
+  const cands = [...ready.values()].filter((s) => s.agent.owner === me.agent.owner && s.agent.id !== agentId && order.includes(s.kind))
+    .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  for (const c of cands) if (!(await quotaLow(c.agent.id))) return c.agent.id;
+  return null;
+}
+// 一步結束：成功就叫下一棒開工，失敗或停止就把後面的步驟取消
+async function advanceChain(task, status) {
+  const { data: next } = await sb.from('tasks').select('id,step').eq('chain', task.chain).eq('status', 'waiting').order('step').limit(1).maybeSingle();
+  if (!next) return;
+  if (status === 'done') {
+    await sb.from('tasks').update({ status: 'queued', created_at: new Date().toISOString() }).eq('id', next.id).eq('status', 'waiting');
+    log(`🏃 接力：交棒給第 ${next.step} 步`);
+  } else {
+    await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '前一步沒有完成，接力停止' }).eq('chain', task.chain).eq('status', 'waiting');
+  }
 }
 
 let ticking = false, again = false;
@@ -167,6 +217,13 @@ async function tick() {
       if ((await usedToday(t.agent_id)) >= slot.agent.daily_limit) {
         await sb.from('tasks').update({ status: 'failed', finished_at: new Date().toISOString(), note: `已達今日上限 ${slot.agent.daily_limit} 件` }).eq('id', t.id);
         continue;
+      }
+      if ((t.handoffs || 0) < 2 && (await quotaLow(t.agent_id))) {
+        const alt = await altAgent(t.agent_id);
+        if (alt) {
+          const { error } = await sb.from('tasks').update({ agent_id: alt, handoffs: (t.handoffs || 0) + 1, note: `${KIND_NAME[slot.kind]} 額度不足，交接給 ${KIND_NAME[ready.get(alt).kind]}` }).eq('id', t.id).eq('status', 'queued');
+          if (!error) { again = true; continue; }
+        }
       }
       const { data: claimed } = await sb.from('tasks').update({ status: 'running', started_at: new Date().toISOString() })
         .eq('id', t.id).eq('status', 'queued').select().maybeSingle();

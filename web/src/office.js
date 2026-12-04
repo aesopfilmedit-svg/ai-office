@@ -165,10 +165,11 @@ function addBot(d){
  b.pr=document.createElement('div');b.pr.className='pr';b.pr.innerHTML=`<i style="background:${TC[d.team]}"></i><span></span>`;
  b.lo=document.createElement('div');b.lo.className='lo';b.lo.textContent='額度低';
  b.nm=document.createElement('div');b.nm.className='nm';
- ov.append(b.bub,b.pr,b.lo,b.nm);
+ b.rl=document.createElement('div');b.rl.className='rl';
+ ov.append(b.bub,b.pr,b.lo,b.nm,b.rl);
  if(d.state==='offline'){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot();if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
-function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm].forEach(e=>e.remove());bots.delete(b.id)}
+function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl].forEach(e=>e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
 function sync(data){
  const seen=new Set();
  for(const d of data){if(d.slot>4||!seats[d.team])continue;seen.add(d.id);let b=bots.get(d.id);
@@ -237,6 +238,11 @@ function animBots(t){
  const bl=b.d.state==='offline'?true:((t+b.seat.x*.83)%4.2)<.13;b.eyes.forEach(e=>e.scale.y=bl?.1:1);
  b.sh.position.set(b.x,.012,b.z);
  if(b.mode==='seat'&&b.d.state==='working'){b.seat.screen.material=M.screenOn;b.seat.used=true}}
+
+ // relay: dashed line from the current runner to the next one in line
+ for(const b of list()){const f=b.d.relay?.from&&bots.get(b.d.relay.from);const show=!!f&&!b.hidden&&!f.hidden;
+  if(show&&!b.link){b.link=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineDashedMaterial({color:'#ffd27a',dashSize:.35,gapSize:.22,transparent:true,opacity:.95,depthTest:false}));b.link.renderOrder=9;b.link.frustumCulled=false;scene.add(b.link)}
+  if(b.link){b.link.visible=show;if(show){const P=b.link.geometry.attributes.position;P.setXYZ(0,f.x,(f.y||0)+1.1,f.z);P.setXYZ(1,b.x,(b.y||0)+1.1,b.z);P.needsUpdate=true;b.link.computeLineDistances();b.link.material.dashOffset=-t*.8}}}
  for(const s of allSeats){s.light.intensity=s.used?lampLvl*11*.32:0;s.bulb.material=s.used?M.bulb:M.bulbOff}}
 
 /* ---------- moods ---------- */
@@ -273,6 +279,7 @@ function overlay(){
   const w=b.mode==='seat'&&b.d.state==='working';b.pr.style.display=w?'flex':'none';
   if(w){b.pr.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;b.pr.lastChild.textContent=b.d.startedAt?mins(Date.now()-b.d.startedAt):''}
   const low=b.d.mine&&b.d.lowQuota&&!b.msg;b.lo.style.display=low?'block':'none';if(low)b.lo.style.transform=`translate(${x}px,${y-(w?14:0)}px) translate(-50%,-100%)`;
+  const rl=b.d.relay&&!hv;b.rl.style.display=rl?'block':'none';if(rl){b.rl.textContent=b.d.relay.label;b.rl.classList.toggle('nx',!!b.d.relay.from);b.rl.style.transform=`translate(${x}px,${y-(w?22:b.msg?30:0)}px) translate(-50%,-100%)`}
   if(!b.d.mine){const [nx,ny]=proj(b.x,b.y,b.z);b.nm.style.transform=`translate(${nx}px,${ny+4}px) translate(-50%,0)`}}}
 
 /* ---------- loop ---------- */

@@ -6,7 +6,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const hm = (t) => new Date(t).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
 const span = (ms) => { const s = Math.max(1, Math.round(ms / 1000)); return s < 60 ? `${s} 秒` : s < 3600 ? `${Math.floor(s / 60)} 分` : `${Math.floor(s / 3600)} 小時 ${Math.floor((s % 3600) / 60)} 分`; };
 const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
-const STATUS = { queued: '排隊中', running: '執行中', done: '完成', failed: '失敗', cancelled: '已取消' };
+const STATUS = { waiting: '等前一棒', queued: '排隊中', running: '執行中', done: '完成', failed: '失敗', cancelled: '已取消' };
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL, KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const gate = $('gate'), gBody = $('gBody');
@@ -62,7 +62,7 @@ async function load() {
     sb.from('profiles').select('*'),
     sb.from('agents').select('*').order('created_at'),
     sb.from('tasks').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(300),
-    sb.from('tasks').select('*').in('status', ['queued', 'running']),
+    sb.from('tasks').select('*').in('status', ['waiting', 'queued', 'running']),
   ]);
   S.profiles = new Map((p.data || []).map((x) => [x.id, x]));
   S.agents = new Map((a.data || []).map((x) => [x.id, x]));
@@ -102,11 +102,16 @@ function agentView() {
     const prof = S.profiles.get(a.owner);
     const ts = [...S.tasks.values()].filter((t) => t.agent_id === a.id);
     const run = ts.find((t) => t.status === 'running'), q = ts.find((t) => t.status === 'queued');
+    // 接力：正在做第幾步，或是排在下一棒
+    const cur = run || q, cs = cur?.chain ? chainOf(cur.chain) : null;
+    let relay = cs ? { label: `接力 ${cs.indexOf(cur) + 1}/${cs.length}` } : null;
+    if (!relay) { const w = ts.find((t) => t.status === 'waiting'); const ws = w && chainOf(w.chain); const act = ws?.find((t) => t.status === 'running' || t.status === 'queued');
+      if (act && ws.filter((t) => t.status === 'waiting')[0] === w) relay = { label: '下一棒', from: act.agent_id }; }
     const state = run ? 'working' : q ? 'queued' : online(a) ? 'idle' : 'offline';
     return {
       id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事',
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
-      lowQuota: a.owner === me.id && quotaLeft(a) < 20,
+      lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay,
     };
   }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }
@@ -146,10 +151,11 @@ function render() {
     const startT = t.started_at || t.created_at;
     const sub = t.status === 'running' ? `執行中・已 ${span(Date.now() - new Date(t.started_at).getTime())}`
       : t.status === 'done' ? `完成・用時 ${span(new Date(t.finished_at) - new Date(t.started_at))}`
-      : t.status === 'queued' ? '排隊中' : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
+      : t.status === 'queued' ? '排隊中' + (t.note ? '・' + t.note : '') : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
+    const ch = t.chain ? chainOf(t.chain) : null, chTag = ch && ch.length > 1 ? `<small class="rl">接力 ${ch.indexOf(t) + 1}/${ch.length}</small>` : '';
     return `<li class="${t.status === 'running' ? 'run' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
     <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span>${t.created_by && t.created_by !== t.owner ? `<small class="by">${esc(t.created_by === me.id ? '你' : S.profiles.get(t.created_by)?.display_name || '同事')} 派的</small>` : ''}</div>
-    <div class="lx">${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
+    <div class="lx">${chTag}${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
   $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
 }
@@ -181,47 +187,129 @@ function renderTimeline(views) {
 
 /* ---------- 派工 ---------- */
 const mineT = (t) => t.owner === me.id || t.created_by === me.id;
-function openNew(agentId) {
-  const opts = agentView().filter((v) => (!OFF[v.a.kind] || v.state !== 'offline') && (v.mine || S.profiles.get(v.a.owner)?.open_dispatch))
+// 一串接力的所有步驟（依順序；取消的不算）
+function chainOf(chain) { return [...S.tasks.values()].filter((t) => t.chain === chain && t.status !== 'cancelled').sort((x, y) => x.step - y.step || x.id - y.id); }
+let nOpts = [], nSteps = [];
+const agOpts = (sel, withAuto = true) => (withAuto ? `<option value="auto" ${sel === 'auto' ? 'selected' : ''}>自動（我的 AI 裡額度最多的）</option>` : '') +
+  nOpts.map((v) => `<option value="${v.id}" ${v.id === sel ? 'selected' : ''}>${TEAMS[v.team]}・${v.mine ? '我的' : esc(v.ownerName) + ' 的'}${v.state === 'offline' ? '（還沒連結）' : v.state === 'working' ? '（忙碌中）' : ''}</option>`).join('');
+function dispatchable() {
+  return agentView().filter((v) => (!OFF[v.a.kind] || v.state !== 'offline') && (v.mine || S.profiles.get(v.a.owner)?.open_dispatch))
     .sort((x, y) => (y.mine - x.mine) || x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
-  $('pickAgent').innerHTML = '<legend>交給誰</legend>' + opts.map((v, i) => `<label class="opt" style="--c:${TC[v.team]}"><input type="radio" name="ag" value="${v.id}" ${(agentId ? v.id === agentId : i === 0) ? 'checked' : ''}>${TEAMS[v.team]}<span class="own">${v.mine ? '我的' : esc(v.ownerName) + ' 的'}</span><small>${{ working: '忙碌中', queued: '有排隊', idle: '待命', offline: '還沒連結' }[v.state]}</small></label>`).join('');
-  $('nTitle').value = ''; $('nPrompt').value = ''; $('nWarn').hidden = true;
-  const upd = () => { const id = document.querySelector('input[name=ag]:checked')?.value; const v = opts.find((x) => x.id === id);
-    $('nWarn').hidden = !v || v.state !== 'offline'; $('nWarn').textContent = '這個 AI 還沒上線：工作會先排隊，等它連結好才會開始。'; };
-  $('pickAgent').onchange = upd; upd();
+}
+function autoAgent() { const mine = nOpts.filter((v) => v.mine && v.state !== 'offline'); return (mine.sort((x, y) => quotaLeft(y.a) - quotaLeft(x.a))[0] || nOpts[0])?.id; }
+function drawSteps() {
+  const many = nSteps.length > 1;
+  $('nSteps').innerHTML = nSteps.map((st, i) => `<div class="stp" data-i="${i}">
+    <div class="sh">${many ? `<b>第 ${i + 1} 步</b>` : '<b>交給誰</b>'}<select data-k="ag">${agOpts(st.ag)}</select>
+    ${many ? `<span class="mv"><button type="button" data-k="up" ${i ? '' : 'disabled'} title="往前">↑</button><button type="button" data-k="dn" ${i < nSteps.length - 1 ? '' : 'disabled'} title="往後">↓</button><button type="button" data-k="rm" title="刪掉這一步">✕</button></span>` : ''}</div>
+    <textarea data-k="p" rows="${many ? 3 : 6}" maxlength="20000" placeholder="${i ? '這一步要做什麼（會拿到前一步的結果）' : '寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。'}">${esc(st.p)}</textarea></div>`).join('');
+  const off = nSteps.some((st) => nOpts.find((v) => v.id === st.ag)?.state === 'offline');
+  $('nWarn').hidden = !off; $('nWarn').textContent = '有 AI 還沒上線：輪到它時工作會先排隊，等它連結好才會開始。';
+}
+$('nSteps').addEventListener('input', (e) => { const i = +e.target.closest('.stp')?.dataset.i; if (e.target.dataset.k === 'p') nSteps[i].p = e.target.value; });
+$('nSteps').addEventListener('change', (e) => { const i = +e.target.closest('.stp')?.dataset.i; if (e.target.dataset.k === 'ag') { nSteps[i].ag = e.target.value; drawSteps(); } });
+$('nSteps').addEventListener('click', (e) => {
+  const k = e.target.dataset?.k, i = +e.target.closest('.stp')?.dataset.i; if (!k || isNaN(i)) return;
+  if (k === 'up' && i) [nSteps[i - 1], nSteps[i]] = [nSteps[i], nSteps[i - 1]];
+  else if (k === 'dn' && i < nSteps.length - 1) [nSteps[i + 1], nSteps[i]] = [nSteps[i], nSteps[i + 1]];
+  else if (k === 'rm') nSteps.splice(i, 1); else return;
+  drawSteps();
+});
+$('nAdd').onclick = () => { const last = nSteps[nSteps.length - 1]?.ag; const other = nOpts.find((v) => v.mine && v.id !== last)?.id || 'auto'; nSteps.push({ ag: other, p: '' }); drawSteps(); };
+function openNew(agentId) {
+  nOpts = dispatchable();
+  nSteps = [{ ag: agentId || nOpts[0]?.id || 'auto', p: '' }];
+  $('nTitle').value = ''; drawSteps();
   $('dNew').showModal(); $('nTitle').focus();
 }
 $('fNew').onsubmit = async (e) => {
   e.preventDefault();
-  const agent_id = document.querySelector('input[name=ag]:checked')?.value, title = $('nTitle').value.trim();
-  const ag = S.agents.get(agent_id);
-  if (!agent_id || !title || !ag) return;
+  const title = $('nTitle').value.trim(); if (!title || !nSteps.length) return;
+  const steps = nSteps.map((st) => ({ ...st, id: st.ag === 'auto' ? autoAgent() : st.ag })).map((st) => ({ ...st, a: S.agents.get(st.id) }));
+  if (steps.some((st) => !st.a)) return;
   $('nGo').disabled = true;
-  const { data: t, error } = await sb.from('tasks').insert({ agent_id, owner: ag.owner, created_by: me.id, title }).select().single();
-  if (!error) await sb.from('task_details').insert({ task_id: t.id, owner: ag.owner, dispatcher: me.id, prompt: $('nPrompt').value.trim() || title });
+  const chain = steps.length > 1 ? Date.now() * 1000 + Math.floor(Math.random() * 1000) : null;
+  let error = null; const made = [];
+  // 先放好後面的步驟（等前一棒），最後才讓第 1 步開工
+  for (let i = steps.length - 1; i >= 0 && !error; i--) {
+    const st = steps[i], row = { agent_id: st.id, owner: st.a.owner, created_by: me.id, title, status: i ? 'waiting' : 'queued' };
+    if (chain) Object.assign(row, { chain, step: i + 1, steps: steps.length });
+    const r = await sb.from('tasks').insert(row).select().single();
+    if ((error = r.error)) break;
+    made.push(r.data);
+    const d = await sb.from('task_details').insert({ task_id: r.data.id, owner: st.a.owner, dispatcher: me.id, prompt: st.p.trim() || title });
+    error = d.error;
+  }
   $('nGo').disabled = false;
-  if (error) { $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message); return; }
-  S.tasks.set(t.id, t); render(); $('dNew').close();
+  if (error) {
+    if (made.length) await sb.from('tasks').update({ status: 'cancelled', note: '送出失敗' }).in('id', made.map((t) => t.id));
+    $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message.includes('status') || error.message.includes('chain') ? '資料庫需要先更新（接力功能）。' : error.message); return;
+  }
+  made.forEach((t) => S.tasks.set(t.id, t)); render(); $('dNew').close();
 };
 $('nCancel').onclick = () => $('dNew').close();
 
 /* ---------- 任務詳情 ---------- */
 let openTask = null;
 async function showTask(id) {
-  const t = S.tasks.get(id); if (!t || !mineT(t)) return;
+  const t = S.tasks.get(id); if (!t || !(mineT(t) || (t.chain && chainOf(t.chain).some(mineT)))) return;
   openTask = id;
   $('tTitle').textContent = t.title;
   $('tMeta').textContent = `${STATUS[t.status]}・建立 ${hm(t.created_at)}${t.started_at ? '・開始 ' + hm(t.started_at) : ''}${t.finished_at ? '・結束 ' + hm(t.finished_at) : ''}${t.cost_usd != null ? '・花費約 US$' + Number(t.cost_usd).toFixed(3) : ''}${t.note ? '・' + t.note : ''}`;
   $('tPrompt').textContent = '讀取中…'; $('tResult').textContent = '';
-  $('tStop').hidden = !(t.status === 'queued' || t.status === 'running');
+  $('tStop').hidden = !(t.status === 'queued' || t.status === 'running' || t.status === 'waiting');
+  drawChain();
   $('dTask').showModal();
   const { data } = await sb.from('task_details').select('prompt,result').eq('task_id', id).maybeSingle();
   $('tPrompt').textContent = data?.prompt || '（沒有）';
   $('tResult').textContent = data?.result || (t.status === 'running' ? '還在執行中…' : '（沒有結果）');
 }
+function drawChain() {
+  const t = S.tasks.get(openTask); const ch = t?.chain ? chainOf(t.chain) : [];
+  $('tChain').hidden = !t?.chain; if (!t?.chain) return;
+  nOpts = dispatchable();
+  const wait = ch.filter((x) => x.status === 'waiting');
+  $('tSteps').innerHTML = ch.map((x, i) => { const a = S.agents.get(x.agent_id), team = KINDS.indexOf(a?.kind), ed = x.status === 'waiting' && (mineT(x) || a?.owner === me.id), wi = wait.indexOf(x);
+    return `<li class="${x.id === openTask ? 'cur' : ''}" data-id="${x.id}"><span class="sn">${i + 1}</span>
+    ${ed ? `<select data-k="ag">${agOpts(x.agent_id, false)}</select>` : `<b style="color:${TC[team]}">${TEAMS[team] || '?'}</b><small>${a?.owner === me.id ? '我的' : esc(S.profiles.get(a?.owner)?.display_name || '同事') + ' 的'}</small>`}
+    <small>${STATUS[x.status]}</small>
+    ${ed ? `<span class="mv"><button type="button" data-k="up" ${wi > 0 ? '' : 'disabled'}>↑</button><button type="button" data-k="dn" ${wi < wait.length - 1 ? '' : 'disabled'}>↓</button><button type="button" data-k="rm">✕</button></span>` : ''}</li>`; }).join('');
+  $('tAddAg').innerHTML = agOpts(nOpts.find((v) => v.mine)?.id, false);
+  $('tChErr').textContent = '';
+}
+const chErr = (r) => { if (r?.error) $('tChErr').textContent = '改不了：' + (r.error.message.includes('row-level') ? '你只能調整自己派的工作，或是給你的 AI 的步驟。' : r.error.message); return !r?.error; };
+$('tSteps').addEventListener('change', async (e) => {
+  if (e.target.dataset.k !== 'ag') return; const id = +e.target.closest('li').dataset.id, a = S.agents.get(e.target.value); if (!a) return;
+  const r = await sb.from('tasks').update({ agent_id: a.id, owner: a.owner }).eq('id', id).eq('status', 'waiting').select().single();
+  if (chErr(r)) { S.tasks.set(id, r.data); await sb.from('task_details').update({ owner: a.owner }).eq('task_id', id); render(); drawChain(); }
+});
+$('tSteps').addEventListener('click', async (e) => {
+  const k = e.target.dataset?.k; if (!k || e.target.tagName !== 'BUTTON') return;
+  const id = +e.target.closest('li').dataset.id, t = S.tasks.get(id), wait = chainOf(t.chain).filter((x) => x.status === 'waiting'), i = wait.indexOf(t);
+  if (k === 'rm') { const r = await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '從接力中移除' }).eq('id', id).eq('status', 'waiting').select().single(); if (chErr(r)) S.tasks.set(id, r.data); }
+  else { const o = wait[k === 'up' ? i - 1 : i + 1]; if (!o) return;
+    const [sa, sb_] = [t.step, o.step];
+    const r1 = await sb.from('tasks').update({ step: sb_ }).eq('id', t.id).eq('status', 'waiting').select().single();
+    if (!chErr(r1)) return;
+    const r2 = await sb.from('tasks').update({ step: sa }).eq('id', o.id).eq('status', 'waiting').select().single();
+    if (!chErr(r2)) { await sb.from('tasks').update({ step: sa }).eq('id', t.id); return; }
+    S.tasks.set(t.id, r1.data); S.tasks.set(o.id, r2.data); }
+  render(); drawChain();
+});
+$('tAdd').onclick = async () => {
+  const t = S.tasks.get(openTask), a = S.agents.get($('tAddAg').value); if (!t?.chain || !a) return;
+  const ch = [...S.tasks.values()].filter((x) => x.chain === t.chain), step = Math.max(...ch.map((x) => x.step || 0)) + 1;
+  const live = ch.some((x) => x.status === 'waiting' || x.status === 'queued' || x.status === 'running');
+  const r = await sb.from('tasks').insert({ agent_id: a.id, owner: a.owner, created_by: me.id, title: t.title, status: live ? 'waiting' : 'queued', chain: t.chain, step, steps: step }).select().single();
+  if (!chErr(r)) return;
+  await sb.from('task_details').insert({ task_id: r.data.id, owner: a.owner, dispatcher: me.id, prompt: $('tAddP').value.trim() || t.title });
+  $('tAddP').value = ''; S.tasks.set(r.data.id, r.data); render(); drawChain();
+};
 $('tClose').onclick = () => $('dTask').close();
 $('tStop').onclick = async () => {
-  await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '手動停止' }).eq('id', openTask).in('status', ['queued', 'running']);
+  await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '手動停止' }).eq('id', openTask).in('status', ['waiting', 'queued', 'running']);
+  const t = S.tasks.get(openTask);
+  if (t?.chain) await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '接力已停止' }).eq('chain', t.chain).eq('status', 'waiting');
   $('dTask').close();
 };
 
@@ -265,7 +353,18 @@ function lkRender() {
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
   }).join('');
   $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
+  drawHo();
 }
+// 額度用完時的交接順序
+function hoOrder() { const o = S.profiles.get(me.id)?.handoff_order; return Array.isArray(o) && o.length ? o.filter((k) => ACTIVE.includes(k)).concat(ACTIVE.filter((k) => !o.includes(k))) : [...ACTIVE]; }
+function drawHo() { const o = hoOrder(); $('hoList').innerHTML = o.map((k, i) => `<li style="--c:${TC[KINDS.indexOf(k)]}"><span class="sn">${i + 1}</span><b>${TEAMS[KINDS.indexOf(k)]}</b><span class="mv"><button type="button" data-i="${i}" data-d="-1" ${i ? '' : 'disabled'}>↑</button><button type="button" data-i="${i}" data-d="1" ${i < o.length - 1 ? '' : 'disabled'}>↓</button></span></li>`).join(''); }
+$('hoList').addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return; const o = hoOrder(), i = +b.dataset.i, j = i + +b.dataset.d; if (j < 0 || j >= o.length) return;
+  [o[i], o[j]] = [o[j], o[i]];
+  const { error } = await sb.from('profiles').update({ handoff_order: o }).eq('id', me.id);
+  if (error) { $('lkErr').textContent = '存不了：' + (error.message.includes('handoff') ? '資料庫需要先更新（接力功能）。' : error.message); return; }
+  const p = S.profiles.get(me.id); if (p) p.handoff_order = o; drawHo();
+});
 function lkShow(r) {
   const k = r.kind, done = ['done', 'failed', 'cancelled'].includes(r.status);
   $('lkFlow').hidden = false;

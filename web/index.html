@@ -44,9 +44,10 @@
 <dialog id="dNew">
   <form id="fNew" method="dialog">
     <h2>派工</h2>
-    <fieldset id="pickAgent"><legend>交給誰</legend></fieldset>
     <label>標題（大家都看得到）<input id="nTitle" maxlength="80" required placeholder="例如：整理本週會議紀錄"></label>
-    <label>詳細內容（只有你和 AI 的主人看得到）<textarea id="nPrompt" rows="6" maxlength="20000" placeholder="寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。"></textarea></label>
+    <div id="nSteps"></div>
+    <button type="button" id="nAdd" class="add">＋ 加一步（接力）</button>
+    <p class="hint">詳細內容只有你和 AI 的主人看得到。接力時，前一步的結果會自動交給下一步。</p>
     <p id="nWarn" class="hint" hidden></p>
     <div class="row"><button type="button" id="nCancel">取消</button><button class="pri" id="nGo">送出</button></div>
   </form>
@@ -59,6 +60,9 @@
     <p id="tMeta" class="hint"></p>
     <h3>交代的內容</h3><pre id="tPrompt"></pre>
     <h3>結果</h3><pre id="tResult"></pre>
+    <div id="tChain" hidden><h3>接力順序</h3><ol id="tSteps" class="steps"></ol>
+      <div class="sa"><select id="tAddAg"></select><textarea id="tAddP" rows="2" maxlength="20000" placeholder="新的一步要做什麼"></textarea><button type="button" id="tAdd">＋ 加在最後</button></div>
+      <p id="tChErr" class="hint"></p></div>
     <div class="row"><button type="button" id="tStop" hidden>停止這個任務</button><button type="button" class="pri" id="tClose">關閉</button></div>
   </div>
 </dialog>
@@ -89,6 +93,7 @@
       <form id="lkPaste" hidden><label>② 把登入頁面最後顯示的代碼貼在這裡<input id="lkIn" autocomplete="off" required></label><div class="row"><button class="pri">送出代碼</button></div></form>
     </div>
     <label class="tog"><input type="checkbox" id="lkOpen"> 開放給別人派工<small>打開後，同事可以派工作給你的 AI（用你的帳號額度）。</small></label>
+    <div class="ho"><b>額度用完時的交接順序</b><small>某個 AI 額度用完，工作會照這個順序交給下一個還有額度的 AI。</small><ol id="hoList"></ol></div>
     <p id="lkErr" class="err"></p>
     <div class="row"><button type="button" class="pri" id="lkClose">關閉</button></div>
   </div>

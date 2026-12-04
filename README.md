@@ -120,3 +120,10 @@ alter table public.profiles add constraint profiles_accessory_check check (acces
 ## 平常直接用 Claude Code / Codex 也讓小人上班
 
 代跑電腦上執行一次 `cd runner && npm run hooks`。之後只要執行程式開著，你直接使用 Claude Code 或 Codex 時，辦公室會記一筆「直接使用」，小人也會走去座位。Codex 第一次會請你在 `/hooks` 確認。
+
+## 升級：接力派工、額度不足自動交接
+
+1. 在 Supabase 的 SQL Editor 執行 `supabase/upgrade-4-relay.sql`。
+2. 代跑電腦：`git pull`，再重新啟動執行程式。
+
+之後派工視窗可以按「加一步」做接力；點進接力中的工作可以調整順序、換 AI、刪掉或加步驟。「連結我的 AI」視窗裡可以設定額度用完時的交接順序。
