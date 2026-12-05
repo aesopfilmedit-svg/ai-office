@@ -18,9 +18,11 @@ if (!sb) showGate('<p>還沒設定 Supabase。請在 Cloudflare Pages（或本�
 
 /* ---------- 登入 ---------- */
 function loginScreen(msg = '') {
-  showGate(`<p>只有受邀的成員可以進來。輸入你的 email，我們會寄一封登入信給你。</p>
+  showGate(`<p>登入後才能派工和操作。輸入你受邀的 email，我們會寄一封登入信給你。</p>
   <form id="fLogin"><input id="lEmail" type="email" autocomplete="email" required placeholder="you@example.com">
-  <button class="pri">寄登入信</button></form><p id="lMsg" class="${msg ? 'err' : ''}">${esc(msg)}</p>`);
+  <button class="pri">寄登入信</button></form><p id="lMsg" class="${msg ? 'err' : ''}">${esc(msg)}</p>
+  <p><button id="lBack" type="button">← 先回去看看就好</button></p>`);
+  $('lBack').onclick = () => { if (started) { gate.hidden = true; $('app').hidden = false; } else location.reload(); };
   $('fLogin').onsubmit = async (e) => {
     e.preventDefault();
     const email = $('lEmail').value.trim();
@@ -52,7 +54,7 @@ async function onboarding(user) {
 }
 
 /* ---------- 主畫面 ---------- */
-let office = null, me = null;
+let office = null, me = null, guest = false, started = false;
 const ACTIVE = ['claude', 'codex']; // 辦公室只放這兩組
 const S = { profiles: new Map(), agents: new Map(), tasks: new Map() };
 let lf = 'all';
@@ -184,7 +186,7 @@ function renderTimeline(views) {
   }).join('');
   const axis = `<div class="tr ax"><span class="tn"></span><div class="tt">${hrs.filter((h) => pct(h) > 1 && pct(h) < 98).map((h) => `<s style="left:${pct(h)}%">${new Date(h).getHours()}</s>`).join('')}<em style="left:${pct(now)}%"></em></div></div>`;
   $('tl').innerHTML = body ? axis + body : '<p class="hint">今天還沒有人上班。</p>';
-  $('tlSum').textContent = `你的 AI 今天上班 ${span ? (mineMs < 3600e3 ? Math.round(mineMs / 60e3) + ' 分鐘' : (mineMs / 3600e3).toFixed(1) + ' 小時') : ''}`;
+  $('tlSum').textContent = guest ? '' : `你的 AI 今天上班 ${span ? (mineMs < 3600e3 ? Math.round(mineMs / 60e3) + ' 分鐘' : (mineMs / 3600e3).toFixed(1) + ' 小時') : ''}`;
 }
 
 /* ---------- 派工 ---------- */
@@ -295,6 +297,7 @@ $('nSteps').addEventListener('click', (e) => {
 });
 $('nAdd').onclick = () => { const last = nSteps[nSteps.length - 1]?.ag; const other = nOpts.find((v) => v.mine && v.id !== last)?.id || 'auto'; nSteps.push({ ag: other, p: '' }); drawSteps(); };
 function openNew(agentId) {
+  if (guest) return loginScreen();
   nOpts = dispatchable();
   nSteps = [{ ag: agentId || nOpts[0]?.id || 'auto', p: '' }];
   $('nTitle').value = ''; drawSteps();
@@ -524,13 +527,16 @@ $('fPw').onsubmit = async (e) => {
   $('pwMsg').textContent = error ? '儲存失敗：' + error.message : '已儲存！現在可以在電腦上執行 npm run login。';
   if (!error) setTimeout(() => $('dPw').close(), 1800);
 };
+$('bIn').onclick = () => loginScreen();
 $('bOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 async function start(user) {
-  me = user;
+  if (started) return location.reload();
+  started = true; guest = !user; me = user || { id: null };
+  document.body.classList.toggle('guest', guest);
   gate.hidden = true; $('app').hidden = false;
   await load();
-  $('hello').textContent = `嗨，${S.profiles.get(me.id)?.display_name || ''}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`;
+  $('hello').textContent = guest ? '你正在觀看（唯讀）。拖曳旋轉、滾輪縮放；要派工或操作請按右上角「登入」。' : `嗨，${S.profiles.get(me.id)?.display_name || ''}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`;
   if (!office) {
     office = createOffice($('stage'), $('ov'));
     $('load')?.remove();
@@ -552,7 +558,7 @@ async function start(user) {
 
 /* ---------- 開機 ---------- */
 async function boot(session) {
-  if (!session) return loginScreen();
+  if (!session) return start(null); // 沒登入：唯讀觀看
   const user = session.user;
   const { data: ok } = await sb.rpc('is_member');
   if (!ok) {
@@ -567,6 +573,6 @@ async function boot(session) {
 }
 let booted = false;
 sb?.auth.onAuthStateChange((ev, session) => {
-  if (ev === 'SIGNED_OUT') { booted = false; return loginScreen(); }
+  if (ev === 'SIGNED_OUT') return location.reload();
   if ((ev === 'INITIAL_SESSION' || ev === 'SIGNED_IN') && !booted) { booted = !!session; setTimeout(() => boot(session), 0); }
 });

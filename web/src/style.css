@@ -179,3 +179,5 @@ label.mf input,label.mf select{font-size:14px;padding:7px 9px;width:100%}
 .seg2 button small{display:block;font-size:10px;opacity:.65;font-weight:400}
 .hint.warn{color:#e0a040}
 .mgrid select{max-width:100%}
+body:not(.guest) #bIn{display:none}
+body.guest .act button:not(#bIn),body.guest .mysec,body.guest #lf button[data-v="me"],body.guest #lf button[data-v="mine"]{display:none}
