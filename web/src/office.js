@@ -180,7 +180,7 @@ function sync(data){
   else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
   if(!b.hidden){if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);
   if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
-  b.nm.textContent=d.mine?'':d.ownerName;b.nm.style.display=d.mine?'none':''}
+  b.nm.textContent=d.ownerName;b.nm.style.display=d.ownerName?'':'none'}
  for(const b of list())if(!seen.has(b.id))removeBot(b)}
 const TALK=[['欸，{w}已經盯著螢幕好久了','對啊，連咖啡都沒喝','是不是被派了超大的需求？','我看八成是'],['聽說{w}的 commit 只寫了「fix」','哈哈，又是那樣','噓，小聲一點'],['你覺得{w}這次會一次就過嗎？','我賭不會','賭一杯咖啡'],['{w}剛剛是不是偷偷重構了整個專案？','真的假的','進度看起來還早'],['今天做了幾件？','幾件而已，現在放空中','羨慕，我還在等派工'],['等等去打桌球嗎？','好啊，輸的去泡咖啡','成交']];
 function endConvo(){if(!convo)return;[convo.a,convo.b].forEach(b=>{b.msg=null;b.bub.className='bub'});convo=null;tc=0}
@@ -278,9 +278,9 @@ function overlay(){
   if(b.msg)b.bub.style.transform=`translate(${x}px,${y-4}px) translate(-50%,-100%)`;
   const w=b.mode==='seat'&&b.d.state==='working';b.pr.style.display=w?'flex':'none';
   if(w){b.pr.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;b.pr.lastChild.textContent=b.d.startedAt?mins(Date.now()-b.d.startedAt):''}
-  const low=b.d.mine&&b.d.lowQuota&&!b.msg;b.lo.style.display=low?'block':'none';if(low)b.lo.style.transform=`translate(${x}px,${y-(w?14:0)}px) translate(-50%,-100%)`;
-  const rl=b.d.relay&&!hv;b.rl.style.display=rl?'block':'none';if(rl){b.rl.textContent=b.d.relay.label;b.rl.classList.toggle('nx',!!b.d.relay.from);b.rl.style.transform=`translate(${x}px,${y-(w?22:b.msg?30:0)}px) translate(-50%,-100%)`}
-  if(!b.d.mine){const [nx,ny]=proj(b.x,b.y,b.z);b.nm.style.transform=`translate(${nx}px,${ny+4}px) translate(-50%,0)`}}}
+  const low=b.d.mine&&b.d.lowQuota&&!b.msg;b.lo.style.display=low?'block':'none';if(low)b.lo.style.transform=`translate(${x}px,${y-(w?14:0)-(b.msg?0:17)}px) translate(-50%,-100%)`;
+  const rl=b.d.relay&&!hv;b.rl.style.display=rl?'block':'none';if(rl){b.rl.textContent=b.d.relay.label;b.rl.classList.toggle('nx',!!b.d.relay.from);b.rl.style.transform=`translate(${x}px,${y-(w?22:b.msg?30:0)-(b.msg?0:17)-(low?20:0)}px) translate(-50%,-100%)`}
+  b.nm.style.opacity=b.msg?0:1;b.nm.style.transform=`translate(${x}px,${y-(w?14:2)}px) translate(-50%,-100%)`}}
 
 /* ---------- loop ---------- */
 applyPal();applyMood();setView('iso');

@@ -220,38 +220,65 @@ function fieldHtml(x, v) {
   const rng = x.min != null || x.max != null ? `${x.min ?? ''}–${x.max ?? ''}` : '';
   return f(`<input data-k="p:${x.key}" type="${x.type === 'text' ? 'text' : 'number'}" ${x.min != null ? `min="${x.min}"` : ''} ${x.max != null ? `max="${x.max}"` : ''} ${x.type === 'num' ? 'step="any"' : ''} value="${esc(v ?? '')}" placeholder="${esc([dv, rng].filter(Boolean).join('・'))}">`);
 }
-function priceHint(md) {
-  const md2 = mediaMode(md); if (!md2?.cr) return '';
-  const n = +(md.params.imageCount ?? md.params.videoCount ?? md2.fields.find((x) => x.key === 'imageCount' || x.key === 'videoCount')?.def ?? 1) || 1;
-  return `價目表：每次約 ${md2.cr} 點${n > 1 ? ` × ${n} = 約 ${md2.cr * n} 點` : ''}（秒數、解析度會讓價格變動，實際以送出後的估價為準）`;
+const PRIMARY = new Set(['aspectRatio', 'aspect_ratio', 'duration', 'resolution', 'resolutionTier', 'quality', 'imageCount', 'videoCount', 'count', 'mode', 'variant', 'bitrate_mode', 'dynamicRange', 'dynamic_range', 'genre', 'sound', 'background', 'format']);
+const TOGGLE = { generateAudio: '🔊 聲音', generate_audio: '🔊 聲音', audio: '🔊 聲音', generateSound: '🔊 聲音', autoEnhancePrompt: '✨ 自動潤飾', enhancePrompt: '✨ 潤飾', enhance_prompt: '✨ 潤飾', enablePromptExpansion: '✨ 擴寫', promptExtend: '✨ 擴寫' };
+const unit = (x, v) => v === '' || v == null ? '' : x.key === 'duration' ? (v === -1 ? '自動' : v + ' 秒') : /Count$|^count$/.test(x.key) ? `${v} ${x.key === 'videoCount' ? '支' : '張'}` : x.type === 'bool' ? (v ? '開' : '關') : String(v);
+function tileHtml(x, v) {
+  const cur = v ?? x.def, has = x.def !== undefined && x.def !== null && x.def !== '';
+  let vals = x.type === 'enum' ? x.values : x.type === 'bool' ? [true, false] : (x.type === 'int' && x.min != null && x.max != null && x.max - x.min <= 60) ? Array.from({ length: x.max - x.min + 1 }, (_, i) => x.min + i) : null;
+  const disp = cur === undefined || cur === null || cur === '' ? '自動' : unit(x, cur) || String(cur);
+  const ctl = vals ? `<select data-k="p:${x.key}"><option value="">${has ? `預設（${esc(unit(x, x.def))}）` : '平台預設'}</option>${vals.map((y) => `<option value="${esc(y)}" ${v !== undefined && String(y) === String(v) ? 'selected' : ''}>${esc(unit(x, y) || y)}</option>`).join('')}</select>`
+    : `<input data-k="p:${x.key}" type="${x.type === 'text' ? 'text' : 'number'}" ${x.min != null ? `min="${x.min}"` : ''} ${x.max != null ? `max="${x.max}"` : ''} ${x.type === 'num' ? 'step="any"' : ''} value="${esc(v ?? '')}" placeholder="${esc(has ? '預設 ' + x.def : x.min != null ? `${x.min}–${x.max ?? ''}` : '可留空')}">`;
+  return `<label class="tile ${vals ? 'pick' : 'typ'}"><small>${esc(x.label)}</small>${vals ? `<b>${esc(disp)}</b><i>›</i>` : ''}${ctl}</label>`;
 }
-function mediaForm(md) {
+function mediaCost(md) {
+  const mo = mediaMode(md); if (!mo?.cr) return null;
+  const n = +(md.params.imageCount ?? md.params.videoCount ?? mo.fields.find((x) => x.key === 'imageCount' || x.key === 'videoCount')?.def ?? 1) || 1;
+  return mo.cr * n;
+}
+function mediaForm(md, st, i) {
   const sv = CATALOG[md.service], models = sv?.[md.kind] || [], m = mediaModel(md), mo = mediaMode(md);
-  const f = (label, html) => `<label class="mf"><span>${label}</span>${html}</label>`;
-  const hasNeg = mo?.fields.some((x) => x.key === 'negativePrompt');
-  const roles = mo?.refs?.roles || [];
+  const roles = mo?.refs?.roles || [], fields = mo?.fields || [];
+  const tg = fields.filter((x) => x.type === 'bool' && TOGGLE[x.key]);
+  const prim = fields.filter((x) => PRIMARY.has(x.key) && !tg.includes(x));
+  const adv = fields.filter((x) => !prim.includes(x) && !tg.includes(x));
+  const hasNeg = fields.some((x) => x.key === 'negativePrompt');
+  const icon = md.kind === 'video' ? '🎬' : '🖼️';
+  const cost = mediaCost(md);
   return `<div class="mform">
-   <div class="seg2">${Object.entries(CATALOG).map(([k, v]) => `<button type="button" data-k="svc" data-v="${k}" class="${md.service === k ? 'on' : ''}">${v.name}${v.balance != null ? `<small>剩 ${Math.round(v.balance)} 點</small>` : ''}</button>`).join('')}</div>
-   <div class="seg2">${[['image', '🖼️ 圖片'], ['video', '🎬 影片']].map(([k, n]) => `<button type="button" data-k="mk" data-v="${k}" class="${md.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-   <div class="mgrid">
-    ${f('模型', sel('model', models.map((x) => x.id), md.model, (id) => { const x = models.find((y) => y.id === id); return `${x.name}${x.sub && x.sub !== x.name ? `（${x.sub}）` : ''}${x.cr ? `・${x.cr} 點起` : ''}`; }, `讓 AI 依描述挑選（${models.length} 個可選）`))}
-    ${m && m.modes.length > 1 ? f('做法', `<select data-k="mode">${m.modes.map((x) => `<option value="${x.id}" ${x.id === mo.id ? 'selected' : ''}>${esc(x.name)}${x.cr ? `・${x.cr} 點` : ''}</option>`).join('')}</select>`) : ''}
-    ${mo ? mo.fields.map((x) => fieldHtml(x, md.params[x.key])).join('') : ''}
-    ${f('風格', `<input data-k="style" value="${esc(md.style)}" placeholder="例如：水彩、電影感（可留空）">`)}
-    ${hasNeg ? '' : f('不要出現', `<input data-k="negative" value="${esc(md.negative)}" placeholder="例如：文字、浮水印（可留空）">`)}
-    ${f('點數上限', `<input data-k="cap" type="number" min="0" value="${esc(md.cap)}" placeholder="這件工作最多花幾點">`)}
-   </div>
-   ${m ? '' : '<p class="hint">先選模型，就會出現這個模型能調的所有參數。</p>'}
-   ${priceHint(md) ? `<p class="hint">💰 ${priceHint(md)}</p>` : ''}
-   <div class="refs">${md.files.map((x, j) => `<span class="ref">${x.file.type.startsWith('image/') ? `<img src="${x.url}" alt="">` : x.file.type.startsWith('video/') ? '🎬' : x.file.type.startsWith('audio/') ? '🎵' : '📎'}<small>${esc(x.file.name)}</small>
-     ${roles.length > 1 ? `<select data-k="role" data-j="${j}">${roles.map((r) => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${esc(ROLE_NAME[r] || r)}</option>`).join('')}</select>` : roles.length ? `<small>${esc(ROLE_NAME[roles[0]] || roles[0])}</small>` : ''}
-     <button type="button" data-k="rmf" data-j="${j}">✕</button></span>`).join('')}
-    <label class="upl">＋ 範例圖／參考檔<input type="file" data-k="file" multiple accept="image/*,video/*,audio/*" hidden></label></div>
-   ${mo && !mo.refs && md.files.length ? `<p class="hint warn">這個${m.modes.length > 1 ? '做法' : '模型'}不吃參考檔${m.modes.some((x) => x.refs) ? '，請把「做法」改成有參考的那種' : '，請換模型或拿掉檔案'}。</p>` : ''}
-   ${mo?.refs?.need && !md.files.length ? `<p class="hint warn">這個做法一定要放參考檔（${esc(roles.map((r) => ROLE_NAME[r] || r).join('／'))}）。</p>` : ''}
-   ${mo?.refs?.max && md.files.length > mo.refs.max ? `<p class="hint warn">這個做法最多放 ${mo.refs.max} 個參考檔。</p>` : ''}
-   <p class="hint">送出後會先估要花多少點數，你按「確認」才會真的開始產。檔案每個最大 50MB。</p></div>`;
+   <div class="mtabs">${[['video', '影片'], ['image', '圖片']].map(([k, n]) => `<button type="button" data-k="mk" data-v="${k}" class="${md.kind === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+   <div class="mplat">${Object.entries(CATALOG).map(([k, v]) => `<button type="button" data-k="svc" data-v="${k}" class="${md.service === k ? 'on' : ''}">${v.name}${v.balance != null ? `<small>剩 ${Math.round(v.balance)} 點</small>` : ''}</button>`).join('')}</div>
+   <label class="mcard"><span class="ic">${icon}</span><span class="tx"><small>模型</small><b>${m ? esc(m.name) : '讓 AI 依描述挑選'}</b>${m?.sub && m.sub !== m.name ? `<em>${esc(m.sub)}</em>` : `<em>${models.length} 個模型可選</em>`}</span><i>›</i>
+    <select data-k="model"><option value="">讓 AI 依描述挑選</option>${models.map((x) => `<option value="${x.id}" ${x.id === md.model ? 'selected' : ''}>${esc(x.name)}${x.sub && x.sub !== x.name ? `（${esc(x.sub)}）` : ''}${x.cr ? `・${x.cr} 點起` : ''}</option>`).join('')}</select></label>
+   ${m && m.modes.length > 1 ? `<label class="mcard sm"><span class="tx"><small>做法</small><b>${esc(mo.name)}</b></span>${mo.cr ? `<span class="cr">✦ ${mo.cr}</span>` : ''}<i>›</i>
+    <select data-k="mode">${m.modes.map((x) => `<option value="${x.id}" ${x.id === mo.id ? 'selected' : ''}>${esc(x.name)}${x.cr ? `・${x.cr} 點` : ''}</option>`).join('')}</select></label>` : ''}
+   <div class="drop ${md.files.length ? 'has' : ''}">
+    ${md.files.map((x, j) => `<span class="ref">${x.file.type.startsWith('image/') ? `<img src="${x.url}" alt="">` : `<span class="fi2">${x.file.type.startsWith('video/') ? '🎬' : x.file.type.startsWith('audio/') ? '🔊' : '📎'}</span>`}
+      ${roles.length > 1 ? `<select data-k="role" data-j="${j}">${roles.map((r) => `<option value="${r}" ${x.role === r ? 'selected' : ''}>${esc(ROLE_NAME[r] || r)}</option>`).join('')}</select>` : `<small>${esc(roles.length ? ROLE_NAME[roles[0]] || roles[0] : x.file.name)}</small>`}
+      <button type="button" data-k="rmf" data-j="${j}" title="拿掉">✕</button></span>`).join('')}
+    <label class="addref"><span class="ics"><span>🖼️</span><span>🎬</span><span>🔊</span></span><b>${md.files.length ? '再加參考檔' : '加入參考檔'}</b><small>圖片、影片或聲音・可以直接拖進來${mo?.refs?.max ? `・最多 ${mo.refs.max} 個` : ''}</small>
+     <input type="file" data-k="file" multiple accept="image/*,video/*,audio/*" hidden></label></div>
+   ${mo && !mo.refs && md.files.length ? `<p class="mwarn">這個${m.modes.length > 1 ? '做法' : '模型'}不吃參考檔${m.modes.some((x) => x.refs) ? '，請把「做法」改成有參考的那種' : '，請換模型或拿掉檔案'}。</p>` : ''}
+   ${mo?.refs?.need && !md.files.length ? `<p class="mwarn">這個做法一定要放參考檔（${esc(roles.map((r) => ROLE_NAME[r] || r).join('／'))}）。</p>` : ''}
+   ${mo?.refs?.max && md.files.length > mo.refs.max ? `<p class="mwarn">最多放 ${mo.refs.max} 個參考檔。</p>` : ''}
+   <div class="pbox"><b>描述畫面</b>
+    <textarea data-k="p" rows="4" maxlength="20000" placeholder="${i ? '留空就用前一步的結果當描述' : '用一般的話描述想要的畫面，例如：夕陽下的沙漠，一個女孩往前奔跑，電影感'}">${esc(st.p)}</textarea>
+    <div class="chips">${tg.map((x) => { const on = md.params[x.key] ?? x.def ?? false; return `<button type="button" class="chip2 ${on ? 'on' : ''}" data-k="tg" data-key="${x.key}">${TOGGLE[x.key]}・${on ? '開' : '關'}</button>`; }).join('')}</div></div>
+   ${prim.length ? `<div class="tiles">${prim.map((x) => tileHtml(x, md.params[x.key])).join('')}</div>` : m ? '' : '<p class="mhint">選了模型之後，這裡會出現它能調的比例、秒數、畫質等選項。</p>'}
+   <details class="madv"><summary>進階設定${adv.length ? `（${adv.length + 3} 項）` : ''}</summary><div class="tiles">
+    ${adv.map((x) => tileHtml(x, md.params[x.key])).join('')}
+    <label class="tile typ"><small>風格</small><input data-k="style" value="${esc(md.style)}" placeholder="水彩、電影感…"></label>
+    ${hasNeg ? '' : `<label class="tile typ"><small>不要出現</small><input data-k="negative" value="${esc(md.negative)}" placeholder="文字、浮水印…"></label>`}
+    <label class="tile typ"><small>點數上限</small><input data-k="cap" type="number" min="0" value="${esc(md.cap)}" placeholder="最多花幾點"></label></div></details>
+   <p class="mhint">${cost != null ? `價目表約 ✦ ${cost} 點（秒數、畫質會影響價格）。` : ''}按下去會先估價，你確認後才會真的扣點開始產。</p></div>`;
 }
+function addFiles(st, files) {
+  for (const file of files) { if (file.size > 50 * 1024 * 1024) { $('nWarn').hidden = false; $('nWarn').textContent = `「${file.name}」超過 50MB，沒有加進來。`; continue; } st.media.files.push({ file, role: 'ref', url: URL.createObjectURL(file) }); }
+  const m = mediaModel(st.media); if (m && !mediaMode(st.media)?.refs) { const r = m.modes.find((x) => x.refs); if (r) { st.media.mode = r.id; st.media.params = {}; } } fixRoles(st.media);
+}
+$('nSteps').addEventListener('dragover', (e) => { const d = e.target.closest('.drop'); if (d) { e.preventDefault(); d.classList.add('over'); } });
+$('nSteps').addEventListener('dragleave', (e) => e.target.closest('.drop')?.classList.remove('over'));
+$('nSteps').addEventListener('drop', (e) => { const d = e.target.closest('.drop'); if (!d) return; e.preventDefault(); const st = nSteps[+d.closest('.stp').dataset.i]; if (st?.media && e.dataTransfer.files.length) { addFiles(st, e.dataTransfer.files); drawSteps(); } });
 function setParam(md, key, raw) {
   const x = mediaMode(md)?.fields.find((y) => y.key === key); if (!x) return;
   if (raw === '') { delete md.params[key]; return; }
@@ -265,8 +292,9 @@ function drawSteps() {
     <div class="sh">${many ? `<b>第 ${i + 1} 步</b>` : '<b>交給誰</b>'}<select data-k="ag">${agOpts(st.ag)}</select>
     ${many ? `<span class="mv"><button type="button" data-k="up" ${i ? '' : 'disabled'} title="往前">↑</button><button type="button" data-k="dn" ${i < nSteps.length - 1 ? '' : 'disabled'} title="往後">↓</button><button type="button" data-k="rm" title="刪掉這一步">✕</button></span>` : ''}</div>
     <div class="seg2 ty"><button type="button" data-k="ty" data-v="text" class="${st.media ? '' : 'on'}">✍️ 一般工作</button><button type="button" data-k="ty" data-v="media" class="${st.media ? 'on' : ''}">🎨 產圖／產影片</button></div>
-    ${st.media ? mediaForm(st.media) : ''}
-    <textarea data-k="p" rows="${st.media ? 3 : many ? 3 : 6}" maxlength="20000" placeholder="${st.media ? (i ? '畫面描述（留空就用前一步的結果當描述）' : '畫面描述：想要什麼樣的圖或影片') : i ? '這一步要做什麼（會拿到前一步的結果）' : '寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。'}">${esc(st.p)}</textarea></div>`).join('');
+    ${st.media ? mediaForm(st.media, st, i) : `<textarea data-k="p" rows="${many ? 3 : 6}" maxlength="20000" placeholder="${i ? '這一步要做什麼（會拿到前一步的結果）' : '寫下要它做什麼、做到什麼程度。它只能在自己的工作資料夾裡動。'}">${esc(st.p)}</textarea>`}</div>`).join('');
+  const only = nSteps.length === 1 && nSteps[0].media, c = only ? mediaCost(nSteps[0].media) : null;
+  $('nGo').className = only ? 'pri gen' : 'pri'; $('nGo').innerHTML = only ? `產生 <span>✦ ${c != null ? '約 ' + c : '先估價'}</span><small>先估價，你確認後才扣點</small>` : '送出';
   const off = nSteps.some((st) => nOpts.find((v) => v.id === st.ag)?.state === 'offline');
   $('nWarn').hidden = !off; $('nWarn').textContent = '有 AI 還沒上線：輪到它時工作會先排隊，等它連結好才會開始。';
 }
@@ -278,8 +306,7 @@ $('nSteps').addEventListener('change', (e) => { const i = +e.target.closest('.st
   else if (k === 'mode') { st.media.mode = e.target.value; st.media.params = {}; fixRoles(st.media); }
   else if (k.startsWith('p:') && e.target.tagName === 'SELECT') setParam(st.media, k.slice(2), e.target.value);
   else if (k === 'role') st.media.files[+e.target.dataset.j].role = e.target.value;
-  else if (k === 'file') { for (const file of e.target.files) { if (file.size > 50 * 1024 * 1024) { $('nWarn').hidden = false; $('nWarn').textContent = `「${file.name}」超過 50MB，沒有加進來。`; continue; } st.media.files.push({ file, role: 'ref', url: URL.createObjectURL(file) }); }
-    const m = mediaModel(st.media); if (m && !mediaMode(st.media)?.refs) { const r = m.modes.find((x) => x.refs); if (r) { st.media.mode = r.id; st.media.params = {}; } } fixRoles(st.media); }
+  else if (k === 'file') { addFiles(st, e.target.files); }
   else if (k.startsWith('p:') || k === 'cap' || k === 'style' || k === 'negative') return;
   else return;
   drawSteps(); });
@@ -289,6 +316,7 @@ $('nSteps').addEventListener('click', (e) => {
   if (k === 'ty') { st.media = v === 'media' ? st.media || newMedia() : null; if (st.media && !nOpts.find((x) => x.id === st.ag && KINDS[x.team] === 'claude')) st.ag = nOpts.find((x) => x.mine && KINDS[x.team] === 'claude')?.id || st.ag; drawSteps(); return; }
   if (k === 'svc') { st.media.service = v; pickModel(st.media, ''); drawSteps(); return; }
   if (k === 'mk') { st.media.kind = v; pickModel(st.media, ''); drawSteps(); return; }
+  if (k === 'tg') { const key = e.target.dataset.key, x = mediaMode(st.media)?.fields.find((y) => y.key === key); st.media.params[key] = !(st.media.params[key] ?? x?.def ?? false); drawSteps(); return; }
   if (k === 'rmf') { st.media.files.splice(+e.target.dataset.j, 1); fixRoles(st.media); drawSteps(); return; }
   if (k === 'up' && i) [nSteps[i - 1], nSteps[i]] = [nSteps[i], nSteps[i - 1]];
   else if (k === 'dn' && i < nSteps.length - 1) [nSteps[i + 1], nSteps[i]] = [nSteps[i], nSteps[i + 1]];
@@ -442,15 +470,17 @@ $('bNew').onclick = () => openNew();
 $('bFam').onclick = () => {
   const mine = S.profiles.get(me.id)?.accessory ?? 0;
   const taken = new Set([...S.profiles.values()].filter((p) => p.id !== me.id).map((p) => p.accessory));
+  $('famName').value = S.profiles.get(me.id)?.display_name || '';
   $('famList').innerHTML = famPicker(taken, mine); $('famMsg').textContent = ''; $('dFam').showModal();
 };
 $('famCancel').onclick = () => $('dFam').close();
 $('fFam').onsubmit = async (e) => {
   e.preventDefault();
   const accessory = +document.querySelector('#famList input[name=acc]:checked').value;
-  const { error } = await sb.from('profiles').update({ accessory }).eq('id', me.id);
+  const display_name = $('famName').value.trim().slice(0, 20); if (!display_name) return;
+  const { error } = await sb.from('profiles').update({ accessory, display_name }).eq('id', me.id);
   if (error) { $('famMsg').textContent = '儲存失敗：' + error.message + (error.message.includes('check') ? '（資料庫需要先更新，請把 README 裡「升級：角色族群」那段 SQL 執行一次）' : ''); return; }
-  const p = S.profiles.get(me.id); if (p) p.accessory = accessory; render(); $('dFam').close();
+  const p = S.profiles.get(me.id); if (p) Object.assign(p, { accessory, display_name }); $('hello').textContent = `嗨，${display_name}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`; render(); $('dFam').close();
 };
 /* ---------- 連結我的 AI ---------- */
 const LK = ['claude', 'codex'];

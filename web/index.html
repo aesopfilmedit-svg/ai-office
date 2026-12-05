@@ -25,7 +25,7 @@
     <div class="head"><h1>AI 工作室</h1><p id="hello"></p></div>
     <div class="ctl">
       <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
-      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bLink">連結我的 AI</button><button id="bFam">換角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
+      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bLink">連結我的 AI</button><button id="bFam">名字／角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
     </div>
   </section>
   <section class="tl" aria-label="今日時間軸">
@@ -101,6 +101,6 @@
 </dialog>
 
 <script type="module" src="/src/main.js"></script>
-<dialog id="dFam"><form id="fFam" method="dialog"><h2>換角色族群</h2><p class="hint" style="margin:0">你的 4 個 AI 會一起換成這個造型。</p><div class="accs" id="famList"></div><p id="famMsg" class="err"></p><div class="row"><button type="button" id="famCancel">取消</button><button class="pri">儲存</button></div></form></dialog>
+<dialog id="dFam"><form id="fFam" method="dialog"><h2>名字和角色</h2><label>頭上顯示的名字（你的每一隻都會用這個名字）<input id="famName" maxlength="20" required></label><p class="hint" style="margin:0">你的 AI 會一起換成下面選的造型。</p><div class="accs" id="famList"></div><p id="famMsg" class="err"></p><div class="row"><button type="button" id="famCancel">取消</button><button class="pri">儲存</button></div></form></dialog>
 </body>
 </html>
