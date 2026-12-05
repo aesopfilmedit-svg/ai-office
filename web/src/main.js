@@ -112,10 +112,13 @@ function agentView() {
     if (!relay) { const w = ts.find((t) => t.status === 'waiting'); const ws = w && chainOf(w.chain); const act = ws?.find((t) => t.status === 'running' || t.status === 'queued');
       if (act && ws.filter((t) => t.status === 'waiting')[0] === w) relay = { label: '下一棒', from: act.agent_id }; }
     const state = run ? 'working' : q ? 'queued' : online(a) ? 'idle' : 'offline';
+    // 閒置超過 30 分鐘（今天沒做完過工作也算）：去酒吧坐著喝一杯
+    const lastEnd = Math.max(0, ...ts.map((t) => new Date(t.finished_at || t.started_at || t.created_at).getTime()));
+    const barfly = state === 'idle' && Date.now() - lastEnd > 30 * 60_000;
     return {
       id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事',
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
-      lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay,
+      lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay, barfly,
     };
   }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }

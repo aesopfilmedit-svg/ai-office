@@ -115,6 +115,8 @@ const eyeM=new THREE.MeshStandardMaterial({color:'#000',emissive:'#9ff6ff',emiss
 const blobT=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,2,32,32,30);r.addColorStop(0,'rgba(0,0,0,.45)');r.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c)})();
 const blobM=new THREE.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:false});
 
+const glassM=new THREE.MeshStandardMaterial({color:'#e9a93a',roughness:.15,metalness:.1,transparent:true,opacity:.85,emissive:'#5a3300',emissiveIntensity:.25}),foamM=new THREE.MeshStandardMaterial({color:'#fff6e0',roughness:.8});
+function makeGlass(b){const g=new THREE.Group();const c=new THREE.Mesh(new THREE.CylinderGeometry(.07,.055,.2,10),glassM);g.add(c);const f=new THREE.Mesh(new THREE.CylinderGeometry(.072,.072,.035,10),foamM);f.position.y=.11;g.add(f);g.position.set(0,-.24,.08);g.rotation.x=.75;b.arms[1].add(g);return g}
 function makeBot(t,n){const c=makeChar((FAMILIES[n]||FAMILIES[0]).id,TC[t]);const sh=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),blobM);sh.rotation.x=-Math.PI/2;sh.position.y=.012;scene.add(sh);scene.add(c.g);return{g:c.g,head:c.head,arms:c.arms,eyes:c.eyes,feet:c.feet,tail:c.tail,float:c.float,sh}}
 
 /* ---------- places ---------- */
@@ -153,8 +155,8 @@ const free=()=>SP.filter(s=>s.o==null);
 function route(b,d){const atSpot=b.at&&Math.hypot(b.x-b.at.x,b.z-b.at.z)<.05&&!b.path.length;const start=atSpot?b.at.app:{x:b.x,z:b.z};
  return[...(atSpot?[start]:[]),...navPath(start,d.app),{x:d.x,z:d.z}]}
 function go(b,d,mode){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=route(b,d);b.dest=d;b.mode=mode;b.sit=false;b.y=0}
-function pickSpot(){const f=free();if(!f.length)return null;const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
-function goSpot(b){const s=pickSpot();if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
+function pickSpot(b){const f=free();if(!f.length)return null;if(b?.d?.barfly){const bar=f.filter(s=>s.sofa==='bar');if(bar.length)return pick(bar)}const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
+function goSpot(b){const s=pickSpot(b);if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
 function goSeat(b){go(b,b.seat,'toSeat')}
 function say(b,text,dur){b.msg={text,until:now+dur};b.bub.textContent=text;b.bub.className='bub on'}
 function shortName(d){return d.mine?`你的 ${TEAMS[d.team]}`:`${d.ownerName}的 ${TEAMS[d.team]}`}
@@ -167,14 +169,14 @@ function addBot(d){
  b.nm=document.createElement('div');b.nm.className='nm';
  b.rl=document.createElement('div');b.rl.className='rl';
  ov.append(b.bub,b.pr,b.lo,b.nm,b.rl);
- if(d.state==='offline'){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot();if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
+ if(d.state==='offline'){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
 function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl].forEach(e=>e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
 function sync(data){
  const seen=new Set();
  for(const d of data){if(d.slot>4||!seats[d.team])continue;seen.add(d.id);let b=bots.get(d.id);
   if(b&&(b.d.accessory!==d.accessory||b.d.slot!==d.slot)){removeBot(b);b=null}
-  if(!b)b=addBot(d);b.d=d;
+  if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);b.d=d;
   const busy=d.state==='working'||d.state==='queued';
   if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
   else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
@@ -221,7 +223,7 @@ function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className=
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
    if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
-  else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){if(Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
+  else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){
@@ -233,6 +235,8 @@ function animBots(t){
  const ph=t*10+b.seat.x,sw=walk?Math.sin(ph)*.6:0,talking=b.msg!=null;
  if(typing){b.arms.forEach((a,i)=>a.rotation.x=-1.2+Math.sin(t*22+i*1.7)*.18);b.head.rotation.x=.12+Math.sin(t*2)*.03}
  else{b.arms[0].rotation.x=sw+(talking?-.5+Math.sin(t*6)*.3:0);b.arms[1].rotation.x=-sw;b.head.rotation.x=talking?Math.sin(t*8)*.05:0}
+ const drink=!walk&&b.mode==='rest'&&b.d.barfly&&b.at?.sofa==='bar';if(drink&&!b.glass)b.glass=makeGlass(b);if(b.glass)b.glass.visible=drink;
+ if(drink){const c=(t+b.seat.x*1.7)%7,sip=c<1.6?Math.sin(c/1.6*Math.PI):0;b.arms[1].rotation.x=-.75-sip*1.05;if(!talking)b.head.rotation.x=-sip*.35}
  b.head.rotation.z=b.d.state==='offline'&&!walk?.3:Math.sin(t*1.3+b.seat.x)*.04;
  b.feet.forEach((f,i)=>{f.visible=!b.sit;f.position.z=.03+(walk?(i?-1:1)*Math.sin(ph)*.12:0)});
  const bl=b.d.state==='offline'?true:((t+b.seat.x*.83)%4.2)<.13;b.eyes.forEach(e=>e.scale.y=bl?.1:1);
