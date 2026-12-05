@@ -4,6 +4,7 @@ import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.j
 import { EXECUTORS, checkInstalled } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
+import { saveOutputs, backfillOutputs } from './outputs.js';
 import { startActivity } from './activity.js';
 import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken } from './quota.js';
 
@@ -181,6 +182,7 @@ async function runTask(task, slot) {
   }
   if (cur?.status !== 'cancelled') {
     await sb.from('tasks').update({ status, note, cost_usd: cost, finished_at: new Date().toISOString() }).eq('id', task.id);
+    if (status === 'done') saveOutputs(sb, { ...task, finished_at: new Date().toISOString() }, result);
   }
   if (task.chain) await advanceChain(task, cur?.status === 'cancelled' ? 'cancelled' : status);
   log(`${status === 'done' ? '✔' : '✖'} ${who} 的 ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
@@ -329,6 +331,7 @@ let ch = sb.channel('runner')
 if (HOST) ch = ch.on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'link_requests' }, () => checkLinks());
 ch.subscribe((st) => { if (st === 'SUBSCRIBED') log('已連上辦公室，等待派工中…（按 Ctrl+C 結束）'); });
 
+setTimeout(() => backfillOutputs(sb), 20_000);
 const pollTimer = setInterval(() => { tick(); checkLinks(); }, 15_000);
 const refreshTimer = setInterval(() => refreshAgents(), 5 * 60_000);
 tick();

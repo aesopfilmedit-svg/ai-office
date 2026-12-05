@@ -56,7 +56,8 @@ async function onboarding(user) {
 /* ---------- 主畫面 ---------- */
 let office = null, me = null, guest = false, started = false;
 const ACTIVE = ['claude', 'codex']; // 辦公室只放這兩組
-const S = { profiles: new Map(), agents: new Map(), tasks: new Map() };
+const S = { profiles: new Map(), agents: new Map(), tasks: new Map(), projects: new Map() };
+let pf = '';
 let lf = 'all';
 
 async function load() {
@@ -70,6 +71,8 @@ async function load() {
   S.profiles = new Map((p.data || []).map((x) => [x.id, x]));
   S.agents = new Map((a.data || []).map((x) => [x.id, x]));
   S.tasks = new Map([...(t1.data || []), ...(t2.data || [])].map((x) => [x.id, x]));
+  if (!guest) { const pr = await sb.from('projects').select('*').order('created_at'); S.projects = new Map((pr.data || []).map((x) => [x.id, x])); }
+  drawProjSelects();
 }
 
 // 剩餘額度：quota = { five_hour: { used, resets_at }, seven_day: {...} }
@@ -151,7 +154,7 @@ function render() {
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
   office?.setDone?.(done.length);
   // 紀錄
-  const rows = [...S.tasks.values()].filter((t) => t.note !== '直接使用' && ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)))
+  const rows = [...S.tasks.values()].filter((t) => t.note !== '直接使用' && ACTIVE.includes(S.agents.get(t.agent_id)?.kind) && (lf === 'all' || mineT(t)) && (!pf || String(t.project_id ?? '') === (pf === 'none' ? '' : pf)))
     .sort((x, y) => new Date(y.created_at) - new Date(x.created_at)).slice(0, 60);
   $('log').innerHTML = rows.length ? rows.map((t) => {
     const a = S.agents.get(t.agent_id), team = KINDS.indexOf(a?.kind), prof = S.profiles.get(t.owner);
@@ -162,10 +165,68 @@ function render() {
     const ch = t.chain ? chainOf(t.chain) : null, chTag = ch && ch.length > 1 ? `<small class="rl">接力 ${ch.indexOf(t) + 1}/${ch.length}</small>` : '';
     return `<li class="${t.status === 'running' ? 'run' : ''} ${t.status === 'review' ? 'rv' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
     <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span>${t.created_by && t.created_by !== t.owner ? `<small class="by">${esc(t.created_by === me.id ? '你' : S.profiles.get(t.created_by)?.display_name || '同事')} 派的</small>` : ''}</div>
-    <div class="lx">${chTag}${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
+    <div class="lx">${chTag}${t.project_id && S.projects.get(t.project_id) ? `<small class="pj">${esc(S.projects.get(t.project_id).name)}</small>` : ''}${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
   $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
 }
+
+/* ---------- 專案 ---------- */
+const projList = () => [...S.projects.values()].filter((p) => !p.archived);
+function drawProjSelects() {
+  const opts = projList().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  const keep = (id, html) => { const el = $(id); if (!el) return; const v = el.value; el.innerHTML = html; el.value = [...el.options].some((o) => o.value === v) ? v : el.options[0]?.value ?? ''; };
+  keep('nProj', `<option value="">（不屬於專案）</option>${opts}<option value="new">＋ 新專案…</option>`);
+  keep('pf', `<option value="">全部專案</option>${opts}<option value="none">沒有專案的</option>`);
+  keep('wProj', `<option value="">全部專案</option>${opts}<option value="none">沒有專案的</option>`);
+  $('pf').hidden = guest || !S.projects.size;
+}
+$('nProj').onchange = () => { $('nProjNew').hidden = $('nProj').value !== 'new'; if (!$('nProjNew').hidden) $('nProjNew').focus(); };
+$('tProj').onchange = async () => { const t = S.tasks.get(openTask); if (!t) return; const v = $('tProj').value ? +$('tProj').value : null;
+  const q = t.chain ? sb.from('tasks').update({ project_id: v }).eq('chain', t.chain).eq('owner', me.id) : sb.from('tasks').update({ project_id: v }).eq('id', t.id);
+  const { error } = await q; if (!error) { for (const x of t.chain ? chainOf(t.chain) : [t]) if (x.owner === me.id) x.project_id = v; render(); } };
+$('pf').onchange = () => { pf = $('pf').value; render(); };
+
+/* ---------- 成果牆 ---------- */
+let wall = [];
+async function loadWall() {
+  $('wMsg').textContent = '讀取中…'; $('wGrid').innerHTML = '';
+  let q = sb.from('task_outputs').select('*').order('created_at', { ascending: false }).limit(200);
+  const p = $('wProj').value; if (p === 'none') q = q.is('project_id', null); else if (p) q = q.eq('project_id', +p);
+  const { data, error } = await q;
+  if (error) { $('wMsg').textContent = /relation|does not exist|schema cache/i.test(error.message) ? '資料庫還沒更新：請先在 Supabase 執行 upgrade-7-projects.sql。' : '讀取失敗：' + error.message; return; }
+  const paths = [...new Set(data.flatMap((o) => o.items.filter((x) => x.path).map((x) => x.path)))];
+  const signed = new Map();
+  for (let i = 0; i < paths.length; i += 100) {
+    const { data: s } = await sb.storage.from('outputs').createSignedUrls(paths.slice(i, i + 100), 3600);
+    (s || []).forEach((x) => x.signedUrl && signed.set(x.path, x.signedUrl));
+  }
+  wall = data.map((o) => ({ ...o, media: o.items.map((x) => ({ ...x, src: (x.path && signed.get(x.path)) || x.url })).filter((x) => x.src) }));
+  drawWall();
+}
+function drawWall() {
+  const ty = $('wType').value;
+  const list = wall.filter((o) => !ty || (ty === 'text' ? !o.media.some((x) => x.type === 'image' || x.type === 'video') : o.media.some((x) => x.type === ty)));
+  $('wMsg').textContent = list.length ? `共 ${list.length} 件` : '這裡還沒有成果。做完的工作會自動出現在這裡。';
+  $('wGrid').innerHTML = list.map((o, i) => {
+    const m = o.media.find((x) => x.type === 'image' || x.type === 'video'), prof = S.profiles.get(o.owner), pj = S.projects.get(o.project_id);
+    const thumb = m ? (m.type === 'video' ? `<video src="${esc(m.src)}" muted loop playsinline preload="metadata"></video>` : `<img src="${esc(m.src)}" alt="" loading="lazy">`) : `<div class="wtx">${esc((o.summary || '（沒有文字）').slice(0, 220))}</div>`;
+    return `<button type="button" class="wcard" data-i="${wall.indexOf(o)}"><div class="wth">${thumb}${o.media.length > 1 ? `<span class="wn">${o.media.length}</span>` : ''}</div>
+      <div class="wmeta"><b>${esc(o.title || '')}</b><small>${pj ? esc(pj.name) + '・' : ''}${esc(prof?.display_name || '同事')}・${new Date(o.created_at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} ${hm(o.created_at)}</small></div></button>`;
+  }).join('');
+}
+$('wGrid').addEventListener('mouseover', (e) => e.target.closest('.wcard')?.querySelector('video')?.play().catch(() => {}));
+$('wGrid').addEventListener('mouseout', (e) => e.target.closest('.wcard')?.querySelector('video')?.pause());
+$('wGrid').addEventListener('click', (e) => {
+  const c = e.target.closest('.wcard'); if (!c) return; const o = wall[+c.dataset.i];
+  $('lBody').innerHTML = `<h3>${esc(o.title || '')}</h3><div class="lmed">${o.media.map((x) => x.type === 'image' ? `<a href="${esc(x.src)}" target="_blank" rel="noopener"><img src="${esc(x.src)}" alt=""></a>`
+    : x.type === 'video' ? `<video src="${esc(x.src)}" controls playsinline></video>` : x.type === 'audio' ? `<audio src="${esc(x.src)}" controls></audio>` : `<a href="${esc(x.src)}" target="_blank" rel="noopener">🔗 ${esc(x.src.slice(0, 80))}</a>`).join('')}</div>
+    ${o.summary ? `<pre class="lsum">${esc(o.summary)}</pre>` : ''}<p class="hint">${o.media.some((x) => x.path) ? '檔案已存在辦公室的空間裡，點圖可以開原圖下載。' : ''}</p>`;
+  $('dLight').showModal();
+});
+$('lClose').onclick = () => { $('lBody').innerHTML = ''; $('dLight').close(); };
+$('wClose').onclick = () => $('dWall').close();
+$('wProj').onchange = loadWall; $('wType').onchange = drawWall;
+$('bWall').onclick = () => { $('wProj').value = pf && S.projects.has(+pf) ? pf : $('wProj').value; $('dWall').showModal(); loadWall(); };
 
 /* ---------- 今日時間軸 ---------- */
 function renderTimeline(views) {
@@ -331,7 +392,7 @@ function openNew(agentId) {
   if (guest) return loginScreen();
   nOpts = dispatchable();
   nSteps = [{ ag: agentId || nOpts[0]?.id || 'auto', p: '' }];
-  $('nTitle').value = ''; drawSteps();
+  $('nTitle').value = ''; $('nProj').value = pf && pf !== 'none' ? pf : ''; $('nProjNew').hidden = true; $('nProjNew').value = ''; drawSteps();
   $('dNew').showModal(); $('nTitle').focus();
 }
 $('fNew').onsubmit = async (e) => {
@@ -342,11 +403,20 @@ $('fNew').onsubmit = async (e) => {
   const bad = nSteps.find((st) => st.media && mediaModel(st.media) && mediaMode(st.media)?.refs?.need && !st.media.files.length);
   if (bad) { $('nWarn').hidden = false; $('nWarn').textContent = '有一步選的做法一定要放參考檔，請先加檔案或換做法。'; return; }
   $('nGo').disabled = true;
+  let project_id = $('nProj').value && $('nProj').value !== 'new' ? +$('nProj').value : null;
+  if ($('nProj').value === 'new') {
+    const name = $('nProjNew').value.trim();
+    if (!name) { $('nGo').disabled = false; $('nWarn').hidden = false; $('nWarn').textContent = '請輸入新專案的名稱。'; $('nProjNew').focus(); return; }
+    const pr = await sb.from('projects').insert({ name }).select().single();
+    if (pr.error) { $('nGo').disabled = false; $('nWarn').hidden = false; $('nWarn').textContent = '新增專案失敗：' + pr.error.message; return; }
+    S.projects.set(pr.data.id, pr.data); project_id = pr.data.id; drawProjSelects();
+  }
   const chain = steps.length > 1 ? Date.now() * 1000 + Math.floor(Math.random() * 1000) : null;
   let error = null; const made = [];
   // 先放好後面的步驟（等前一棒），最後才讓第 1 步開工
   for (let i = steps.length - 1; i >= 0 && !error; i--) {
     const st = steps[i], row = { agent_id: st.id, owner: st.a.owner, created_by: me.id, title, status: i ? 'waiting' : 'queued' };
+    if (project_id) row.project_id = project_id;
     if (st.media) {
       const refs = [];
       for (const x of st.media.files) {
@@ -381,6 +451,8 @@ async function showTask(id) {
   const t = S.tasks.get(id); if (!t || !(mineT(t) || (t.chain && chainOf(t.chain).some(mineT)))) return;
   openTask = id;
   $('tTitle').textContent = t.title;
+  $('tProjL').hidden = t.owner !== me.id;
+  $('tProj').innerHTML = `<option value="">（不屬於專案）</option>${projList().map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}`; $('tProj').value = t.project_id ?? '';
   $('tMeta').textContent = `${STATUS[t.status]}・建立 ${hm(t.created_at)}${t.started_at ? '・開始 ' + hm(t.started_at) : ''}${t.finished_at ? '・結束 ' + hm(t.finished_at) : ''}${t.cost_usd != null ? '・花費約 US$' + Number(t.cost_usd).toFixed(3) : ''}${t.note ? '・' + t.note : ''}`;
   $('tPrompt').textContent = '讀取中…'; $('tResult').textContent = '';
   $('tStop').hidden = !(t.status === 'queued' || t.status === 'running' || t.status === 'waiting');
@@ -583,6 +655,7 @@ async function start(user) {
   sb.channel('office')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (p) => { if (p.eventType === 'DELETE') S.tasks.delete(p.old.id); else S.tasks.set(p.new.id, p.new); render(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, (p) => { if (p.eventType === 'DELETE') S.agents.delete(p.old.id); else S.agents.set(p.new.id, p.new); render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (p) => { if (p.new?.id) { S.projects.set(p.new.id, p.new); drawProjSelects(); render(); } })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) S.profiles.set(p.new.id, p.new); render(); })
     .subscribe();
   setInterval(render, 15_000); // 更新「已執行幾分鐘」和離線狀態

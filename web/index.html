@@ -25,7 +25,7 @@
     <div class="head"><h1>AI 工作室</h1><p id="hello"></p></div>
     <div class="ctl">
       <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
-      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bLink">連結我的 AI</button><button id="bFam">名字／角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
+      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bWall">成果</button><button id="bLink">連結我的 AI</button><button id="bFam">名字／角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
     </div>
   </section>
   <section class="tl" aria-label="今日時間軸">
@@ -35,7 +35,7 @@
   <aside>
     <section class="mysec"><h2>我的 AI<small id="st"></small></h2><div id="mine"></div><p id="runnerHint" class="hint" hidden>你的 AI 還沒上線：按上面「連結我的 AI」登入你的帳號。派的工作會先排隊，連好就會開始。</p></section>
     <section><h2>今日完成</h2><div id="chart"></div></section>
-    <section class="logs"><h2>工作紀錄<span id="lf"><button data-v="all" aria-pressed="true">全部</button><button data-v="mine" aria-pressed="false">只看我的</button></span></h2><ul id="log"></ul></section>
+    <section class="logs"><h2>工作紀錄<select id="pf" aria-label="依專案篩選"></select><span id="lf"><button data-v="all" aria-pressed="true">全部</button><button data-v="mine" aria-pressed="false">只看我的</button></span></h2><ul id="log"></ul></section>
     <section><div id="legend"></div></section>
   </aside>
 </div>
@@ -45,6 +45,7 @@
   <form id="fNew" method="dialog">
     <h2>派工</h2>
     <label>標題（大家都看得到）<input id="nTitle" maxlength="80" required placeholder="例如：整理本週會議紀錄"></label>
+    <div class="projrow"><label>專案<select id="nProj"></select></label><input id="nProjNew" maxlength="40" placeholder="新專案名稱" hidden></div>
     <div id="nSteps"></div>
     <button type="button" id="nAdd" class="add">＋ 加一步（接力）</button>
     <p class="hint">詳細內容只有你和 AI 的主人看得到。接力時，前一步的結果會自動交給下一步。</p>
@@ -58,6 +59,7 @@
   <div class="dt">
     <h2 id="tTitle"></h2>
     <p id="tMeta" class="hint"></p>
+    <label id="tProjL" class="tproj" hidden>專案<select id="tProj"></select></label>
     <h3>交代的內容</h3><pre id="tPrompt"></pre>
     <div id="tReview" class="review" hidden><b id="tEst"></b><div class="row"><button type="button" id="tNo">不要了</button><button type="button" class="pri" id="tOk">確認，開始產</button></div></div>
     <h3>結果</h3><div id="tMedia" class="gal"></div><pre id="tResult"></pre>
@@ -102,5 +104,8 @@
 
 <script type="module" src="/src/main.js"></script>
 <dialog id="dFam"><form id="fFam" method="dialog"><h2>名字和角色</h2><label>頭上顯示的名字（你的每一隻都會用這個名字）<input id="famName" maxlength="20" required></label><p class="hint" style="margin:0">你的 AI 會一起換成下面選的造型。</p><div class="accs" id="famList"></div><p id="famMsg" class="err"></p><div class="row"><button type="button" id="famCancel">取消</button><button class="pri">儲存</button></div></form></dialog>
+<dialog id="dWall" class="wall"><div class="wh"><h2>成果</h2><select id="wProj"></select><select id="wType"><option value="">全部類型</option><option value="image">圖片</option><option value="video">影片</option><option value="text">文字</option></select><button type="button" id="wClose">關閉</button></div>
+<div id="wGrid" class="wgrid"></div><p id="wMsg" class="hint"></p></dialog>
+<dialog id="dLight" class="light"><button type="button" id="lClose">✕</button><div id="lBody"></div></dialog>
 </body>
 </html>
