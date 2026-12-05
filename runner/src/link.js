@@ -14,7 +14,9 @@ function startPty(cmd, args, env) {
   // macOS 的 script 指令提供一個虛擬終端機，讓需要終端機的登入畫面也能運作。
   const full = { ...process.env, ...env, COLUMNS: '2000', LINES: '50', BROWSER: 'echo' };
   if (process.platform === 'darwin') {
-    return spawn('script', ['-q', '/dev/null', 'sh', '-c', 'stty cols 2000 rows 50 2>/dev/null; exec "$@"', 'sh', cmd, ...args], { env: full, stdio: ['pipe', 'pipe', 'pipe'] });
+    // Node 給子程式的 stdin 在 macOS 是 socket，script 會因為 tcgetattr 失敗而退出（Operation not supported on socket）。
+    // 先經過 cat 轉成一般 pipe，script 就能正常開虛擬終端機。detached 讓我們能一次結束整組程式。
+    return spawn('/bin/sh', ['-c', 'cat | { script -q /dev/null /bin/sh -c \'stty cols 2000 rows 50 2>/dev/null; exec "$@"\' sh "$@"; kill 0; }', 'sh', cmd, ...args], { env: full, stdio: ['pipe', 'pipe', 'pipe'], detached: true });
   }
   if (process.platform === 'linux') {
     const q = (a) => `'${String(a).replace(/'/g, `'\\''`)}'`;
@@ -47,6 +49,7 @@ function plan(kind, uid, cfg) {
 }
 
 const active = new Set();
+function killAll(child) { try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch {} } }
 
 export async function handleLink(sb, req, cfg, onDone) {
   const key = req.owner + ':' + req.kind;
@@ -90,14 +93,14 @@ export async function handleLink(sb, req, cfg, onDone) {
     while (!finished && Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 2000));
       const { data: cur } = await sb.from('link_requests').select('status,code_input').eq('id', req.id).maybeSingle();
-      if (!cur || cur.status === 'cancelled') { try { child.kill('SIGKILL'); } catch {} break; }
+      if (!cur || cur.status === 'cancelled') { killAll(child); break; }
       if (pl.needsCode && cur.code_input && !sentCode) {
         sentCode = true;
         child.stdin.write(cur.code_input.trim() + '\r');
         await set({ status: 'working', code_input: null, message: '已收到代碼，確認中…' });
       }
     }
-    if (!finished) { try { child.kill('SIGKILL'); } catch {} }
+    if (!finished) { killAll(child); }
     const code = await Promise.race([exited, new Promise((r) => setTimeout(() => r(null), 5000))]);
     const txt = clean(out);
     const p = paths(req.owner);
