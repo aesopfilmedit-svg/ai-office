@@ -120,17 +120,32 @@ function agentView() {
     const barfly = state === 'idle' && Date.now() - lastEnd > 30 * 60_000;
     const sleepy = state === 'idle' && Date.now() - lastEnd > 5 * 3600_000; // 待機超過 5 小時：回帳篷睡覺
     return {
-      id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事',
+      id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事', ownerId: a.owner, company: !!prof?.is_company,
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
       lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay, barfly, sleepy,
     };
   }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }
 
+// 辦公室裡的角色：有連結 AI 的人用 AI 角色；沒連結 AI 的成員有一隻「人」角色，
+// 他用別人的 AI 派工時，會走到那台 AI 的桌子旁邊（公司帳號就坐到大圓桌）。
+const hasAI = (uid) => [...S.agents.values()].some((a) => a.owner === uid && ACTIVE.includes(a.kind) && a.runner_ready);
+function officeViews(views) {
+  const ai = views.filter((v) => hasAI(v.ownerId) || v.company);
+  const people = [...S.profiles.values()].filter((p) => !p.is_company && !hasAI(p.id)).map((p) => {
+    const ts = [...S.tasks.values()].filter((t) => t.created_by === p.id && t.owner !== p.id);
+    const act = ts.find((t) => t.status === 'running') || ts.find((t) => t.status === 'queued');
+    const lastEnd = Math.max(today0().getTime(), ...ts.map((t) => new Date(t.finished_at || t.started_at || t.created_at).getTime()));
+    const idle = Date.now() - lastEnd;
+    return { id: 'p-' + p.id, person: true, team: 0, ownerId: p.id, ownerName: p.display_name || '同事', accessory: p.accessory ?? 0, mine: p.id === me.id,
+      state: act ? 'helping' : 'idle', target: act?.agent_id || null, barfly: !act && idle > 30 * 60_000, sleepy: !act && idle > 5 * 3600_000 };
+  });
+  return [...ai, ...people];
+}
 function render() {
   const views = agentView();
-  office?.sync(views);
-  renderTimeline(views);
+  office?.sync(officeViews(views));
+  renderTimeline(views.filter((v) => hasAI(v.ownerId) || v.company));
   const mine = views.filter((v) => v.mine).sort((x, y) => x.team - y.team);
   const working = views.filter((v) => v.state === 'working').length;
   $('st').textContent = `全辦公室工作中 ${working}・共 ${views.length} 位`;
@@ -150,7 +165,7 @@ function render() {
   const mx = Math.max(1, ...KINDS.map((k) => done.filter((t) => kindOf(t) === k).length));
   $('chart').innerHTML = KINDS.map((k, i) => {
     if (!ACTIVE.includes(k)) return '';
-    const all = done.filter((t) => kindOf(t) === k), my = all.filter((t) => t.owner === me.id).length;
+    const all = done.filter((t) => kindOf(t) === k), my = all.filter((t) => (t.created_by || t.owner) === me.id).length;
     return `<div class="cr"><span>${TEAMS[i]}</span><div class="cb"><i style="width:${(my / mx) * 100}%;background:${TC[i]}"></i><i style="width:${((all.length - my) / mx) * 100}%;background:${TC[i]};opacity:.35"></i></div><b>${all.length}</b></div>`;
   }).join('') + `<p class="cn">深色是你的，淺色是同事的。今天共完成 ${done.length} 件。</p>`;
   office?.setDone?.(done.length);
@@ -165,7 +180,8 @@ function render() {
       : t.status === 'queued' ? '排隊中' + (t.note ? '・' + t.note : '') : `${STATUS[t.status]}${t.note ? '・' + t.note : ''}`;
     const ch = t.chain ? chainOf(t.chain) : null, chTag = ch && ch.length > 1 ? `<small class="rl">接力 ${ch.indexOf(t) + 1}/${ch.length}</small>` : '';
     return `<li class="${t.status === 'running' ? 'run' : ''} ${t.status === 'review' ? 'rv' : ''} ${mineT(t) ? 'me' : ''}" data-task="${t.id}"><div class="lt">${hm(startT)}<br><small>${t.finished_at ? hm(t.finished_at) : '—'}</small></div>
-    <div class="lb"><div><span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[prof?.accessory ?? 0]}</b>${TEAMS[team] || '?'}・${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')}</span>${t.created_by && t.created_by !== t.owner ? `<small class="by">${esc(t.created_by === me.id ? '你' : S.profiles.get(t.created_by)?.display_name || '同事')} 派的</small>` : ''}</div>
+    <div class="lb"><div>${(() => { const who = t.created_by || t.owner, wp = S.profiles.get(who), other = who !== t.owner;
+      return `<span class="chip" style="--c:${TC[team] || '#888'}"><b class="fi">${FICON[wp?.accessory ?? 0]}</b>${esc(who === me.id ? '你' : wp?.display_name || '同事')}${other ? '' : '・' + (TEAMS[team] || '?')}</span>${other ? `<small class="by">用 ${esc(t.owner === me.id ? '你' : prof?.display_name || '同事')} 的 ${TEAMS[team] || 'AI'}</small>` : ''}`; })()}</div>
     <div class="lx">${chTag}${t.project_id && S.projects.get(t.project_id) ? `<small class="pj">${esc(S.projects.get(t.project_id).name)}</small>` : ''}${esc(t.title)}</div><div class="ls st-${t.status}">${esc(sub)}</div></div></li>`;
   }).join('') : '<li class="empty">今天還沒有任何紀錄。</li>';
   $('legend').innerHTML = [...S.profiles.values()].map((p) => `<span><b class="fi">${FICON[p.accessory] || '❔'}</b>${esc(p.id === me.id ? '你' : p.display_name)}：${FAMILIES[p.accessory]?.name || ''}</span>`).join('');
@@ -570,7 +586,7 @@ function lkRender() {
     return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
   }).join('');
-  $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch;
+  $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch; $('lkCo').checked = !!S.profiles.get(me.id)?.is_company;
   drawHo();
 }
 // 額度用完時的交接順序
@@ -614,6 +630,12 @@ $('lkPaste').onsubmit = async (e) => {
   const code = $('lkIn').value.trim(); if (!code) return;
   await sb.from('link_requests').update({ code_input: code, updated_at: new Date().toISOString() }).eq('id', lkReq);
   $('lkPaste').hidden = true; $('lkMsg').textContent = '已送出代碼，確認中…';
+};
+$('lkCo').onchange = async (e) => {
+  const v = e.target.checked, patch = v ? { is_company: true, open_dispatch: true } : { is_company: false };
+  const { error } = await sb.from('profiles').update(patch).eq('id', me.id);
+  if (error) { e.target.checked = !v; $('lkErr').textContent = '儲存失敗：' + error.message + (/is_company|column/i.test(error.message) ? '（請先執行 upgrade-8-company.sql）' : ''); return; }
+  const p = S.profiles.get(me.id); if (p) Object.assign(p, patch); $('lkOpen').checked = !!p?.open_dispatch; render();
 };
 $('lkOpen').onchange = async (e) => {
   const v = e.target.checked;

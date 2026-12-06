@@ -76,7 +76,7 @@ const cyl=(rt,rbm,h,m,x,y,z,o={})=>add(new THREE.CylinderGeometry(rt,rbm,h,o.seg
 // ---------- outdoor island ----------
 const N=buildNature(scene);
 // work area on the wooden deck: two rows of roomy workstations (Claude row, Codex row)
-const ROWS=[{team:0,dz:1.7,cz:2.85,aisle:3.8},{team:3,dz:4.95,cz:6.1,aisle:7.0}],SX=[20,23.2,26.4,29.6,32.8];
+const ROWS=[{team:0,dz:1.7,cz:2.85,aisle:3.8},{team:3,dz:4.95,cz:6.1,aisle:7.0}],SX=[20.0,24.0,28.0];
 const seats={},deskLamps=[],PODS=[];const DY=N.DECK.top;
 const curveGeo=(r,h,th)=>new THREE.CylinderGeometry(r,r,h,28,1,true,-th/2,th);
 function execChair(x,z,ry){const g=new THREE.Group();g.position.set(x,DY,z);g.rotation.y=ry;scene.add(g);const P=(geo,m,px,py,pz)=>add(geo,m,px,py,pz,{p:g});
@@ -99,6 +99,19 @@ ROWS.forEach(({team,dz,cz,aisle})=>{PODS[team]=[34.9,dz];seats[team]=[];
   execChair(x,cz,Math.PI);
   seats[team].push({x,z:cz,y:DY+.32,ry:Math.PI,sit:1,pod:team,screen:sc,bulb,lampI,app:{x,z:aisle}})});
  B(.4,.025,.12,LED[team],18.85,DY+.79,dz,{cast:false,r:.01})});
+// partitions between each person's pair of desks (gap left open at the middle aisle)
+mat('panel','#cfc6b4',{r:.95});mat('panelFrame','#7a6a55',{r:.6});
+[22.0,26.0].forEach(x=>[[0.95,3.4],[4.2,6.65]].forEach(([z0,z1])=>{B(.07,1.3,z1-z0,'panel',x,DY,(z0+z1)/2,{r:.02});B(.1,.05,z1-z0+.04,'panelFrame',x,DY+1.3,(z0+z1)/2,{r:.02,cast:false});[z0,z1].forEach(z=>B(.1,1.32,.06,'panelFrame',x,DY,z,{r:.02,cast:false}))}));
+// big round table for the company account: 6 seats
+const RT={x:32.4,z:4.1},ROUND=[];
+cyl(1.0,1.0,.07,'desk',RT.x,DY+.72,RT.z,{seg:36});cyl(.09,.12,.72,'deskLeg',RT.x,DY,RT.z,{seg:12});cyl(.5,.55,.04,'deskLeg',RT.x,DY,RT.z,{seg:24});
+cyl(.16,.12,.2,'pot',RT.x,DY+.79,RT.z,{seg:12});add(new THREE.IcosahedronGeometry(.22,0),'leaf',RT.x,DY+1.12,RT.z);
+for(let k=0;k<6;k++){const a=k*Math.PI/3+Math.PI/6,sx=RT.x+Math.sin(a)*1.5,sz=RT.z+Math.cos(a)*1.5,ry=Math.atan2(RT.x-sx,RT.z-sz);
+ execChair(sx,sz,ry);
+ const lx=RT.x+Math.sin(a)*.6,lz=RT.z+Math.cos(a)*.6;const lg=new THREE.Group();lg.position.set(lx,DY+.79,lz);lg.rotation.y=ry+Math.PI;scene.add(lg);
+ add(rb(.42,.02,.3,.01),'dark',0,.01,0,{p:lg});const lid=add(rb(.42,.28,.015,.01),'dark',0,.15,-.15,{p:lg});lid.rotation.x=-.25;
+ const sc=add(new THREE.PlaneGeometry(.38,.24),M.screenOff,0,.15,-.14,{p:lg,cast:false});sc.rotation.x=-.25;sc.position.z=-.142;sc.rotation.y=Math.PI;
+ ROUND.push({x:sx,z:sz,y:DY+.32,ry,sit:1,round:k,screen:sc,app:{x:RT.x+Math.sin(a)*2.2,z:RT.z+Math.cos(a)*2.2}})}
 M.screenOn.side=M.screenOff.side=THREE.DoubleSide;
 const allSeats=Object.values(seats).flat();
 // lights
@@ -117,7 +130,8 @@ const blobM=new THREE.MeshBasicMaterial({map:blobT,transparent:true,depthWrite:f
 
 const glassM=new THREE.MeshStandardMaterial({color:'#e9a93a',roughness:.15,metalness:.1,transparent:true,opacity:.85,emissive:'#5a3300',emissiveIntensity:.25}),foamM=new THREE.MeshStandardMaterial({color:'#fff6e0',roughness:.8});
 function makeGlass(b){const g=new THREE.Group();const c=new THREE.Mesh(new THREE.CylinderGeometry(.07,.055,.2,10),glassM);g.add(c);const f=new THREE.Mesh(new THREE.CylinderGeometry(.072,.072,.035,10),foamM);f.position.y=.11;g.add(f);g.position.set(0,-.24,.08);g.rotation.x=.75;b.arms[1].add(g);return g}
-function makeBot(t,n){const c=makeChar((FAMILIES[n]||FAMILIES[0]).id,TC[t]);const sh=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),blobM);sh.rotation.x=-Math.PI/2;sh.position.y=.012;scene.add(sh);scene.add(c.g);return{g:c.g,head:c.head,arms:c.arms,eyes:c.eyes,feet:c.feet,tail:c.tail,float:c.float,sh}}
+const PERSON_C='#e9e4d8';
+function makeBot(t,n,mine,col){const c=makeChar((FAMILIES[n]||FAMILIES[0]).id,col||TC[t]);const sh=new THREE.Mesh(new THREE.PlaneGeometry(.9,.9),blobM);sh.rotation.x=-Math.PI/2;sh.position.y=.012;scene.add(sh);scene.add(c.g);return{g:c.g,head:c.head,arms:c.arms,eyes:c.eyes,feet:c.feet,tail:c.tail,float:c.float,sh}}
 
 /* ---------- places ---------- */
 const SP=N.spots;
@@ -159,32 +173,53 @@ function pickSpot(b){const f=free();if(!f.length)return null;if(b?.d?.barfly){co
 function goSpot(b){const s=pickSpot(b);if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
 function goSeat(b){go(b,b.seat,'toSeat')}
 function say(b,text,dur){b.msg={text,until:now+dur};b.bub.textContent=text;b.bub.className='bub on'}
-function shortName(d){return d.mine?`你的 ${TEAMS[d.team]}`:`${d.ownerName}的 ${TEAMS[d.team]}`}
+function shortName(d){if(d.person)return d.mine?'你':d.ownerName;return d.mine?`你的 ${TEAMS[d.team]}`:`${d.ownerName}的 ${TEAMS[d.team]}`}
 function addBot(d){
- const b={id:d.id,team:d.team,d,path:[],mode:'rest',timer:rnd(2,8),msg:null,...makeBot(d.team,d.accessory,d.mine)};
- b.seat=seats[d.team][d.slot%5];
+ const b={id:d.id,team:d.team,d,person:!!d.person,path:[],mode:'rest',timer:rnd(2,8),msg:null,...makeBot(d.team,d.accessory,d.mine,d.person?PERSON_C:null)};
+ b.seat=d.person?{x:rnd(0,20),z:0,app:{x:0,z:0}}:d.seatRef;
  b.bub=document.createElement('div');b.bub.className='bub';
  b.pr=document.createElement('div');b.pr.className='pr';b.pr.innerHTML=`<i style="background:${TC[d.team]}"></i><span></span>`;
  b.lo=document.createElement('div');b.lo.className='lo';b.lo.textContent='額度低';
  b.nm=document.createElement('div');b.nm.className='nm';
  b.rl=document.createElement('div');b.rl.className='rl';
  ov.append(b.bub,b.pr,b.lo,b.nm,b.rl);
- if(d.state==='offline'||d.sleepy){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
+ if(d.person&&d.target&&!d.sleepy){place(b,N.TENTS[tentOf(b)]);b.snap=true}else if(d.state==='offline'||d.sleepy){b.hidden=true;b.mode='sleep';place(b,d.person?N.TENTS[tentOf(b)]:b.seat)}else if(!d.person&&(d.state==='working'||d.state==='queued')){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
 function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl].forEach(e=>e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
+// which desk column belongs to whom; the company account sits at the round table
+let COLS=[],COMPANY=null;
+function helpSpot(b,T,rank){
+ if(T.d.company){const fr=ROUND.find(s=>s.o===b.id)||ROUND.find(s=>!s.o&&s!==T.seat&&!list().some(x=>x.seat===s&&!x.person));return fr?{seat:fr}:null}
+ const S=T.seat,O=[[-.8,.15],[.8,.15],[-.55,.85],[.55,.85],[0,1.05],[-1.05,.75],[1.05,.75],[-.3,1.45],[.3,1.45]][rank%9];
+ const c=Math.cos(S.ry),sn=Math.sin(S.ry);
+ const x=S.x-O[0]*c-O[1]*sn,z=S.z+O[0]*sn-O[1]*c;return{x,z,ry:S.ry,app:{x,z}}}
 function sync(data){
  const seen=new Set();
- for(const d of data){if(d.slot>4||!seats[d.team])continue;seen.add(d.id);let b=bots.get(d.id);
-  if(b&&(b.d.accessory!==d.accessory||b.d.slot!==d.slot)){removeBot(b);b=null}
+ COLS=[];COMPANY=null;for(const d of data){if(d.person)continue;if(d.company){COMPANY=COMPANY||d.ownerName;continue}if(!COLS.includes(d.ownerId))COLS.push(d.ownerId)}
+ COLS=COLS.slice(0,3);
+ for(const d of data){if(!d.person){const col=COLS.indexOf(d.ownerId);d.seatRef=d.company?ROUND[d.team===0?0:3]:col>=0&&seats[d.team]?seats[d.team][col]:null;if(!d.seatRef)continue}
+  seen.add(d.id);let b=bots.get(d.id);
+  if(b&&(b.d.accessory!==d.accessory||!!b.person!==!!d.person)){removeBot(b);b=null}
   if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);b.d=d;
-  const busy=d.state==='working'||d.state==='queued';
+  if(!d.person&&b.seat!==d.seatRef){b.seat=d.seatRef;if(b.mode==='seat'||b.mode==='toSeat')goSeat(b)}
+  const busy=d.person?!!d.target:(d.state==='working'||d.state==='queued');
   if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
   else if(d.sleepy&&!busy){if(!b.hidden&&b.mode!=='toTent'){const t=N.TENTS[tentOf(b)];go(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}},'toTent')}}
   else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
-  if(!b.hidden){if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);
-  if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
+  if(b.hidden)continue;
+  if(d.person){if(!busy){if(b.mode==='help'||b.mode==='toHelp')goSpot(b)}else if(b.helpFor!==d.target||(b.mode!=='help'&&b.mode!=='toHelp'))b.wantHelp=true}
+  else{if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
   b.nm.textContent=d.ownerName;b.nm.style.display=d.ownerName?'':'none'}
- for(const b of list())if(!seen.has(b.id))removeBot(b)}
+ for(const b of list())if(!seen.has(b.id))removeBot(b);
+ // people helping someone's AI: walk to that desk (first come stands closest)
+ const ranks={};for(const b of list()){if(!b.person||!b.wantHelp&&b.mode!=='help'&&b.mode!=='toHelp')continue;const T=bots.get(b.d.target);if(!T||T.hidden){b.wantHelp=false;continue}
+  const r=ranks[T.id]=(ranks[T.id]??-1)+1;if(!b.wantHelp)continue;b.wantHelp=false;const sp=helpSpot(b,T,r);if(!sp)continue;b.helpFor=b.d.target;
+  if(b.snap){b.snap=false;if(b.spot){b.spot.o=null;b.spot=null}b.path=[];place(b,sp.seat||sp);b.mode='help';if(sp.seat){sp.seat.o=b.id;b.spot=sp.seat}continue}
+  if(sp.seat){go(b,sp.seat,'toHelp');sp.seat.o=b.id;b.spot=sp.seat}else go(b,sp,'toHelp')}
+ drawPodNames()}
+const podNm=[0,1,2].map(i=>{const e=document.createElement('div');e.className='podnm';ov.append(e);return e});
+const rtNm=(()=>{const e=document.createElement('div');e.className='podnm co';ov.append(e);return e})();
+function drawPodNames(){podNm.forEach((e,i)=>{const id=COLS[i],d=id&&list().find(b=>!b.person&&b.d.ownerId===id)?.d;e.textContent=d?(d.mine?'你':d.ownerName):'';e.style.display=d?'':'none'});rtNm.textContent=COMPANY?`🏢 ${COMPANY}`:'公司圓桌';}
 const TALK=[['欸，{w}已經盯著螢幕好久了','對啊，連咖啡都沒喝','是不是被派了超大的需求？','我看八成是'],['聽說{w}的 commit 只寫了「fix」','哈哈，又是那樣','噓，小聲一點'],['你覺得{w}這次會一次就過嗎？','我賭不會','賭一杯咖啡'],['{w}剛剛是不是偷偷重構了整個專案？','真的假的','進度看起來還早'],['今天做了幾件？','幾件而已，現在放空中','羨慕，我還在等派工'],['等等去打桌球嗎？','好啊，輸的去泡咖啡','成交']];
 function endConvo(){if(!convo)return;[convo.a,convo.b].forEach(b=>{b.msg=null;b.bub.className='bub'});convo=null;tc=0}
 function convoTick(dt){
@@ -216,14 +251,14 @@ let peek=null;
 function seeThrough(t,on){t.g.traverse(o=>{if(!o.isMesh)return;if(on){if(!o.userData.m0){o.userData.m0=o.material;o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.16;o.material.depthWrite=false}}else if(o.userData.m0){o.material.dispose();o.material=o.userData.m0;delete o.userData.m0}})}
 function peekTent(i){if(peek)endPeek(true);const t=N.TENTS[i],c=t.g.position;const z=list().filter(b=>b.hidden&&tentOf(b)===i);
  peek={i,t,until:now+9,k:0,back:false,from:{tg:controls.target.clone(),pos:cam.position.clone(),zoom:cam.zoom},to:new THREE.Vector3(c.x,.5,c.z)};
- seeThrough(t,true);
+ seeThrough(t,true);controls.maxZoom=8;
  if(!z.length){peek.until=now+3;tip.textContent=pick(['帳篷裡沒有人','空空的，只有睡袋','裡面只有一盞手電筒']);tip.className='bub on';tipUntil=now+3;tipAt={x:c.x,z:c.z};return}
  z.forEach((b,k)=>{const off=(k-(z.length-1)/2)*.6;b.x=c.x+Math.cos(t.ry)*off;b.z=c.z-Math.sin(t.ry)*off;b.ry=t.ry;b.y=.14;b.sleepUntil=now+9;if(k<2)say(b,pick(['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）','（夢到被派了超大的需求）']),8)})}
-function endPeek(now_){if(!peek)return;if(now_){seeThrough(peek.t,false);list().forEach(b=>{if(b.hidden)b.sleepUntil=0});const f=peek.from;controls.target.copy(f.tg);cam.position.copy(f.pos);cam.zoom=f.zoom;cam.updateProjectionMatrix();peek=null;return}peek.back=true;peek.k=1}
+function endPeek(now_){if(!peek)return;if(now_){seeThrough(peek.t,false);list().forEach(b=>{if(b.hidden)b.sleepUntil=0});const f=peek.from;controls.target.copy(f.tg);cam.position.copy(f.pos);cam.zoom=f.zoom;cam.updateProjectionMatrix();controls.maxZoom=3.5;peek=null;return}peek.back=true;peek.k=1}
 function peekTick(dt){if(!peek)return;const p=peek;if(!p.back&&now>p.until){p.back=true;list().forEach(b=>{if(b.hidden)b.sleepUntil=0})}
  p.k=Math.max(0,Math.min(1,p.k+(p.back?-dt:dt)/.7));const e=p.k<.5?2*p.k*p.k:1-Math.pow(-2*p.k+2,2)/2;
- const off=p.from.pos.clone().sub(p.from.tg);controls.target.lerpVectors(p.from.tg,p.to,e);cam.position.copy(controls.target).add(off);cam.zoom=p.from.zoom+(Math.max(3.2,p.from.zoom)-p.from.zoom)*e;cam.updateProjectionMatrix();
- if(p.back&&p.k<=0){seeThrough(p.t,false);peek=null}}
+ const off=p.from.pos.clone().sub(p.from.tg);controls.target.lerpVectors(p.from.tg,p.to,e);cam.position.copy(controls.target).add(off);cam.zoom=p.from.zoom+(Math.max(7,p.from.zoom)-p.from.zoom)*e;cam.updateProjectionMatrix();
+ if(p.back&&p.k<=0){seeThrough(p.t,false);controls.maxZoom=3.5;peek=null}}
 const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
 renderer.domElement.addEventListener('pointerdown',e=>downAt=[e.clientX,e.clientY]);
 renderer.domElement.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
@@ -232,13 +267,13 @@ renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const
 function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
  for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
-   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep'}else{b.mode='rest';b.timer=rnd(9,20)}}}
+   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep'}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
   else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){
- for(const s of allSeats){s.screen.material=M.screenOff;s.used=false}
+ for(const s of allSeats){s.screen.material=M.screenOff;s.used=false}for(const s of ROUND){s.screen.material=M.screenOff;s.used=false}
  for(const b of list()){const vis=!b.hidden||b.sleepUntil>now;b.g.visible=b.sh.visible=vis;if(b.hidden){if(vis){b.g.position.set(b.x,b.y,b.z);b.g.rotation.order='YXZ';b.g.rotation.set(-Math.PI/2+.12+Math.sin(t*1.6)*.03,b.ry,0);b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;
  const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
  if(walk)y=N.groundY(b.x,b.z);if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
@@ -258,7 +293,7 @@ function animBots(t){
  for(const b of list()){const f=b.d.relay?.from&&bots.get(b.d.relay.from);const show=!!f&&!b.hidden&&!f.hidden;
   if(show&&!b.link){b.link=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineDashedMaterial({color:'#ffd27a',dashSize:.35,gapSize:.22,transparent:true,opacity:.95,depthTest:false}));b.link.renderOrder=9;b.link.frustumCulled=false;scene.add(b.link)}
   if(b.link){b.link.visible=show;if(show){const P=b.link.geometry.attributes.position;P.setXYZ(0,f.x,(f.y||0)+1.1,f.z);P.setXYZ(1,b.x,(b.y||0)+1.1,b.z);P.needsUpdate=true;b.link.computeLineDistances();b.link.material.dashOffset=-t*.8}}}
- for(const s of allSeats){s.light.intensity=s.used?lampLvl*11*.32:0;s.bulb.material=s.used?M.bulb:M.bulbOff}}
+ for(const s of allSeats){if(!s.light)continue;s.light.intensity=s.used?lampLvl*11*.32:0;s.bulb.material=s.used?M.bulb:M.bulbOff}}
 
 /* ---------- moods ---------- */
 const MOODS={
@@ -286,6 +321,7 @@ const v3=new THREE.Vector3();
 function proj(x,y,z){v3.set(x,y,z).project(cam);return[(v3.x+1)/2*host.clientWidth,(1-v3.y)/2*host.clientHeight]}
 const mins=ms=>{const m=Math.floor(ms/60000);return m<1?'剛開始':m<60?m+' 分':Math.floor(m/60)+' 時 '+(m%60)+' 分'};
 function overlay(){
+ podNm.forEach((e,i)=>{const [x,y]=proj(SX[i],DY+1.45,.95);e.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`});{const [x,y]=proj(RT.x+.6,DY+1.6,RT.z-2.5);rtNm.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
  PODS.forEach(([cx,cz],p)=>{if(!tags[p])return;const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
  if(tipUntil&&tipAt){const [x,y]=proj(tipAt.x,1.8,tipAt.z);tip.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
