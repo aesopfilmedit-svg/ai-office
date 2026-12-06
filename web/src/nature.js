@@ -53,7 +53,7 @@ const distRiver=(x,z)=>{let d=1e9;for(let i=0;i<pts.length-1;i++){const a=pts[i]
 // stepping stones (decor)
 [[6.2,9.4],[6.9,9.9],[7.6,10.4]].forEach(([x,z])=>add(new THREE.CylinderGeometry(.38,.42,.18,9),rockM,x,0,z,{nonav:1}));
 // ---------- wide wooden bridge (two can walk side by side) ----------
-const wood=M('#a8784c',{r:.7}),wood2=M('#7a5434',{r:.7}),dark=M('#22262d',{r:.4});
+const wood=M('#d49a62',{r:.9}),wood2=M('#b0774a',{r:.9}),dark=M('#8a5a3a',{r:.8});
 const BR={x0:15.6,x1:19.0,bz:10.1,half:2.25};const archY=z=>.2+Math.cos(Math.max(-1,Math.min(1,(z-BR.bz)/BR.half))*1.1)*.24;
 {const bx=(BR.x0+BR.x1)/2,w=BR.x1-BR.x0;
  for(let z=BR.bz-BR.half;z<=BR.bz+BR.half+.01;z+=.27){const y=archY(z);const p=add(rb(w-.1,.07,.23,.02),R()<.5?wood:M('#9a6d43',{r:.75}),bx+rnd(-.04,.04),y,z,{nonav:1});p.rotation.x=Math.sin((z-BR.bz)/BR.half*1.1)*.18}
@@ -112,7 +112,7 @@ cyl(.3,.33,.5,barkM,8.7,0,15.1,12);cyl(.3,.3,.02,endM,8.7,.5,15.1,12);
 leafy(16.4,22.2,1);leafy(20.2,22.5,1);{const c=new THREE.CatmullRomCurve3([new THREE.Vector3(16.5,1.6,22.2),new THREE.Vector3(18.3,.8,22.35),new THREE.Vector3(20.1,1.6,22.5)]);add(new THREE.TubeGeometry(c,20,.28,8),M('#e8875b',{r:.9}),0,0,0)}
 
 // ---------- open-air bar (north-west) ----------
-const stone=M('#2b2d33',{r:.35,m:.2}),stoneTop=M('#e8e3da',{r:.2}),gold=M('#c9a046',{m:.8,r:.3});
+const stone=M('#e7a983',{r:.85}),stoneTop=M('#fff4e4',{r:.6}),gold=M('#f2c35a',{m:.2,r:.5});
 add(new THREE.CylinderGeometry(4.2,4.2,.12,6),M('#b9a98c',{r:.9}),10.5,0,3.3,{cast:false,nonav:1});
 B(5.4,1.05,.75,stone,10.5,.06,4.0,{r:.05});B(5.6,.08,.95,stoneTop,10.5,1.11,4.0,{r:.03});
 B(5.2,.04,.04,glow('#ffd27a','#ffb347',1.2,1.4),10.5,.14,4.39,{cast:false});
@@ -128,7 +128,7 @@ const bulbs=glow('#fff3d6','#ffd27a',1,1.4);
 plight('#ff8fc0',0,5,7,10.5,2.6,2.6);
 
 // ---------- campsite (south-east meadow) ----------
-const canvas1=M('#efe6d2',{r:.9,f:true}),canvas2=M('#c9734a',{r:.9,f:true}),canvas3=M('#6f8a5a',{r:.9,f:true}),inside=M('#3b2c22',{r:1,x:{side:THREE.DoubleSide}}),rope=M('#d8cfbf'),stake=M('#555');
+const canvas1=M('#fff1d6',{r:1}),canvas2=M('#f59a73',{r:1}),canvas3=M('#8fcf9a',{r:1}),inside=M('#3b2c22',{r:1,x:{side:THREE.DoubleSide}}),rope=M('#d8cfbf'),stake=M('#555');
 const guy=(g,ax,ay,az,bx,bz)=>{const a=new THREE.Vector3(ax,ay,az),b=new THREE.Vector3(bx,.02,bz),d=b.clone().sub(a),m=add(new THREE.CylinderGeometry(.008,.008,d.length(),4),rope,(ax+bx)/2,(ay+.02)/2,(az+bz)/2,{p:g,cast:false,nonav:1});m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());add(new THREE.CylinderGeometry(.02,.01,.12,4),stake,bx,.04,bz,{p:g,cast:false,nonav:1})};
 // A-frame ridge tent: two sloped canvas panels, back wall, open door flaps, poles, guy ropes, groundsheet
 const TENTS=[];
@@ -151,7 +151,7 @@ aTent(23.2,17.4,0,canvas1,M('#b9a98c'));aTent(27.4,16.6,-.3,canvas2,M('#8a3f25')
 // dome tent with crossing poles, vestibule, window and guy lines
 const dome=(x,z,ry,m)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);TENTS.push({g,x:x+Math.sin(ry)*2.0,z:z+Math.cos(ry)*2.0,ry});
  const d=add(new THREE.SphereGeometry(1.15,24,12,0,Math.PI*2,0,Math.PI/2),m,0,0,0,{p:g});d.scale.y=.82;
- const pole=M('#2b2b2b',{m:.5,r:.4});[Math.PI/4,-Math.PI/4].forEach(a=>{const t=add(new THREE.TorusGeometry(1.165,.02,5,32,Math.PI),pole,0,0,0,{p:g,cast:false});t.rotation.y=a;t.scale.y=.82});
+ const pole=M('#b0774a',{r:.8});[Math.PI/4,-Math.PI/4].forEach(a=>{const t=add(new THREE.TorusGeometry(1.165,.02,5,32,Math.PI),pole,0,0,0,{p:g,cast:false});t.rotation.y=a;t.scale.y=.82});
  const v=add(new THREE.SphereGeometry(.75,16,8,-Math.PI/2,Math.PI,0,Math.PI/2),M('#56704a',{r:.9,f:true,x:{side:THREE.DoubleSide}}),0,0,.75,{p:g});v.scale.set(1,1.15,1.1);
  const door=add(new THREE.CircleGeometry(.42,20,0,Math.PI),inside,0,.02,1.55,{p:g,cast:false});door.scale.y=1.4;
  const win=add(new THREE.CircleGeometry(.22,16),M('#2a3530',{r:.4}),0,.65,-1.04,{p:g,cast:false});win.rotation.y=Math.PI;win.scale.x=1.6;

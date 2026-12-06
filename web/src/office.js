@@ -74,7 +74,7 @@ const LED=TC.map((c,i)=>emi('led'+i,c,1.5));
 const PAL={
 studio:{floor:'#d2a066',fj:.06,wall:'#3a4170',trim:'#22264a',desk:'#b8662c',deskLeg:'#8a461c',chair:'#2b2d35',sofa:'#2f5a46',cushion:'#3a6a53',rugLounge:'#ffffff',rugGame:'#4a3858',kitchen:'#efe5d2',kitchenTop:'#3a2d24',wood:'#a3592a',meetFloor:'#c99a62',pot:'#c0663a',leaf:'#7a9a3c',leaf2:'#58752d',shelf:'#8a461c',podRug:'#3a3046',slab:'#3e2414',crt:'#d9ceb0'},
 
-nordic:{floor:'#dcbf98',fj:.06,wall:'#f1ebe1',trim:'#d8c9b2',desk:'#e8d6b6',deskLeg:'#c6aa84',chair:'#3e3430',sofa:'#c9bba2',cushion:'#d6cab3',rugLounge:'#fbf6ee',rugGame:'#cfbea2',kitchen:'#f8f4ee',kitchenTop:'#b38f68',wood:'#b78959',meetFloor:'#ddd2bf',pot:'#c98f6a',leaf:'#5f944f',leaf2:'#47783d',shelf:'#b78959',podRug:'#e6d8c1',slab:'#a9865d',crt:'#ebe5d6'}};
+nordic:{floor:'#e7c597',fj:.06,wall:'#fff6ea',trim:'#f0d9b5',desk:'#f3dfbd',deskLeg:'#d4a877',chair:'#f2a37a',sofa:'#9fd0c4',cushion:'#bfe3d9',rugLounge:'#fbf6ee',rugGame:'#cfbea2',kitchen:'#f8f4ee',kitchenTop:'#b38f68',wood:'#b78959',meetFloor:'#ddd2bf',pot:'#c98f6a',leaf:'#5f944f',leaf2:'#47783d',shelf:'#b78959',podRug:'#e6d8c1',slab:'#a9865d',crt:'#ebe5d6'}};
 /* ---------- builders ---------- */
 const gc={};const rb=(w,h,d,r=.04)=>gc[[w,h,d,r]]||(gc[[w,h,d,r]]=new RoundedBoxGeometry(w,h,d,2,Math.min(r,w/2-.001,h/2-.001,d/2-.001)));
 function add(geo,m,x,y,z,o={}){const me=new THREE.Mesh(geo,typeof m==='string'?M[m]:m);me.position.set(x,y,z);me.castShadow=o.cast!==false;me.receiveShadow=true;if(o.ry)me.rotation.y=o.ry;(o.p||scene).add(me);return me}
@@ -107,7 +107,7 @@ ROWS.forEach(({team,dz,cz,aisle})=>{PODS[team]=[34.9,dz];seats[team]=[];
   seats[team].push({x,z:cz,y:DY+.32,ry:Math.PI,sit:1,pod:team,screen:sc,bulb,lampI,app:{x,z:aisle}})});
  B(.4,.025,.12,LED[team],18.85,DY+.79,dz,{cast:false,r:.01})});
 // partitions between each person's pair of desks (gap left open at the middle aisle)
-mat('panel','#cfc6b4',{r:.95});mat('panelFrame','#7a6a55',{r:.6});
+mat('panel','#cdeee4',{r:.95});mat('panelFrame','#d4a877',{r:.8});
 [22.0,26.0].forEach(x=>[[0.95,3.4],[4.2,6.65]].forEach(([z0,z1])=>{B(.07,1.3,z1-z0,'panel',x,DY,(z0+z1)/2,{r:.02});B(.1,.05,z1-z0+.04,'panelFrame',x,DY+1.3,(z0+z1)/2,{r:.02,cast:false});[z0,z1].forEach(z=>B(.1,1.32,.06,'panelFrame',x,DY,z,{r:.02,cast:false}))}));
 // big round table for the company account: 6 seats
 const RT={x:32.4,z:4.1},ROUND=[];
