@@ -89,11 +89,17 @@ for(let x=DECK.x0+.3;x<DECK.x1;x+=.45)B(.02,.002,DECK.z1-DECK.z0-.1,wood2,x,DECK
 // ---------- campfire circle with natural lying logs (south-west) ----------
 const FIRE={x:7,z:17.5};
 add(new THREE.CylinderGeometry(4,4,.05,40),M('#cdb48a',{r:1}),7,0,17.6,{cast:false,nonav:1});
-const ring=add(new THREE.TorusGeometry(.75,.18,6,12),rockM,FIRE.x,.12,FIRE.z);ring.rotation.x=Math.PI/2;
-for(let i=0;i<5;i++){const l=add(new THREE.CylinderGeometry(.07,.07,.9,6),trunkM,FIRE.x+Math.cos(i*1.25)*.25,.25,FIRE.z+Math.sin(i*1.25)*.25);l.rotation.z=1.2;l.rotation.y=i*1.25}
-const fireM=glow('#ffb347','#ff7a1a',2.2,3);const fire=add(new THREE.ConeGeometry(.35,.9,7),fireM,FIRE.x,.6,FIRE.z,{cast:false});
-const fire2=add(new THREE.ConeGeometry(.2,.6,6),glow('#ffe08a','#ffb347',2,3),FIRE.x+.12,.5,FIRE.z-.08,{cast:false});
-const fireL=plight('#ff9a4a',10,24,12,FIRE.x,1.2,FIRE.z);
+for(let i=0;i<11;i++){const a=i/11*Math.PI*2;const sg=smooth(new THREE.IcosahedronGeometry(.17,2));sg.computeVertexNormals();const st=add(sg,rockM,FIRE.x+Math.cos(a)*.78,.1,FIRE.z+Math.sin(a)*.78);st.scale.set(1.2,.75,1);st.rotation.y=a}
+for(let i=0;i<5;i++){const l=add(new THREE.CylinderGeometry(.08,.09,.95,10),M('#7a4a2a',{r:1}),FIRE.x+Math.cos(i*1.25)*.25,.25,FIRE.z+Math.sin(i*1.25)*.25);l.rotation.z=1.2;l.rotation.y=i*1.25}
+// flame: layered teardrop tongues (red-orange outside, yellow, white-hot core) that flicker and sway, plus a soft glow
+const tear=(()=>{const pts=[];for(let i=0;i<=16;i++){const y=i/16;pts.push(new THREE.Vector2(Math.max(.001,.5*Math.sin(Math.PI*Math.pow(y,.55))*(1-y*.35)),y))}return new THREE.LatheGeometry(pts,14)})();
+const fm=(c,o)=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:o,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false});
+const fire=new THREE.Group();fire.position.set(FIRE.x,.18,FIRE.z);scene.add(fire);const fire2=new THREE.Object3D();const tongues=[];
+[[0,0,.62,1.25,'#ff4a12',.75],[.13,.06,.42,.95,'#ff7a1a',.8],[-.12,-.05,.4,.85,'#ff7a1a',.8],[.05,-.14,.36,.8,'#ff5a1a',.7],[-.05,.13,.34,.75,'#ff6a1a',.7],
+ [0,0,.4,.95,'#ff9a20',.8],[.06,-.04,.26,.7,'#ffc23a',.8],[0,0,.13,.38,'#fff0b0',.9]].forEach(([x,z,w,h,c,o],i)=>{const m=new THREE.Mesh(tear,fm(c,o));m.position.set(x,0,z);m.scale.set(w,h,w);m.renderOrder=5+i;m.userData={w,h,x,z,ph:i*1.7};fire.add(m);tongues.push(m)});
+const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,200,120,1)');gr.addColorStop(.35,'rgba(255,140,60,.45)');gr.addColorStop(1,'rgba(255,100,40,0)');g.fillStyle=gr;g.fillRect(0,0,64,64);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t})();
+const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:.55,toneMapped:false}));halo.scale.set(2.6,2.6,1);halo.position.set(0,.55,0);fire.add(halo);
+const fireL=plight('#ff9a4a',6,12,9,FIRE.x,1.2,FIRE.z);
 const logM=M('#8f6139',{r:.9}),endM=M('#e2c08d',{r:.9}),barkM=M('#5c3d24',{r:1});
 const LOGS=[];
 const logBench=(x,z,w,r0,ry,sd)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);
@@ -179,6 +185,28 @@ plight('#ffcf7a',0,10,6,22.4,1.2,20.8);
 for(let i=0;i<9;i++){const l=add(new THREE.CylinderGeometry(.08,.08,.8,6),trunkM,33.6+(i%3)*.17,.08+Math.floor(i/3)*.15,21.6);l.rotation.z=Math.PI/2;l.rotation.y=Math.PI/2}
 {const cn=add(new THREE.SphereGeometry(1,16,8,0,Math.PI*2,Math.PI/2,Math.PI/2),M('#b5532f',{r:.6}),30.5,.35,12.9);cn.scale.set(1.6,.35,.38);cn.rotation.y=.25}
 
+// ---------- night decorations: string lights over the work deck, bridge lanterns, more bar lights ----------
+{const bp=[];const sag=(a,b,h,dip,n)=>new THREE.QuadraticBezierCurve3(new THREE.Vector3(a[0],h,a[1]),new THREE.Vector3((a[0]+b[0])/2,h-dip,(a[1]+b[1])/2),new THREE.Vector3(b[0],h,b[1])).getPoints(n).forEach(p=>bp.push(p));
+ // work deck: poles along both long edges, zig-zag strands across
+ const F=[[18.15,.85],[22,.85],[26,.85],[30,.85],[34.25,.85]],K=[[18.15,7.55],[22,7.55],[26,7.55],[30,7.55],[34.25,7.55]];
+ [...F,...K].forEach(([x,z])=>{cyl(.05,.06,3.0,wood2,x,.08,z,8);add(new THREE.SphereGeometry(.07,10,8),wood,x,3.1,z,{cast:false})});
+ for(let i=0;i<F.length;i++){sag(F[i],K[i],3.05,.55,16);if(i<F.length-1){sag(F[i],K[i+1],3.05,.7,18);sag(F[i],F[i+1],3.05,.35,10);sag(K[i],K[i+1],3.05,.35,10)}}
+ // bar: a second, lower canopy of lights criss-crossing
+ sag([6.6,1.0],[14.6,6.9],3.0,.8,26);sag([14.4,1.0],[6.4,6.9],3.0,.8,26);
+ // camp: extra strand between the tents
+ sag([21.5,15.4],[22.4,20.6],2.6,.5,12);sag([29.5,15.0],[27.6,20.2],2.6,.5,12);
+ const bm=new THREE.InstancedMesh(new THREE.SphereGeometry(.065,8,6),bulbs,bp.length),o=new THREE.Object3D();bp.forEach((p,i)=>{o.position.copy(p);o.updateMatrix();bm.setMatrixAt(i,o.matrix)});bm.userData.nonav=1;scene.add(bm);
+ if(bm.instanceColor===null){const cs=['#fff1c9','#ffd27a','#ffb3c7','#bfe3ff'].map(c=>new THREE.Color(c));bp.forEach((p,i)=>bm.setColorAt(i,cs[i%4]))}
+ // bridge lanterns on the four corner posts
+ const lm=glow('#fff0c8','#ffb347',.6,2.2);[[BR.x0+.06,BR.bz-BR.half],[BR.x0+.06,BR.bz+BR.half],[BR.x1-.06,BR.bz-BR.half],[BR.x1-.06,BR.bz+BR.half]].forEach(([x,z])=>{const y=archY(z)+.75;B(.2,.03,.2,wood2,x,y,z,{r:.01,cast:false});add(new THREE.SphereGeometry(.13,14,10),lm,x,y+.16,z,{cast:false});add(new THREE.ConeGeometry(.15,.1,8),wood2,x,y+.33,z,{cast:false})});
+ plight('#ffc27a',0,5,6,(BR.x0+BR.x1)/2,1.4,BR.bz);
+ // deck: warm fill at night so desks are readable, and paper lanterns
+ plight('#ffd9a8',0,7,12,22,3.4,4.2);plight('#ffd9a8',0,7,12,30,3.4,4.2);
+ const pm=[glow('#ffd1dc','#ff8fb0',.4,1.6),glow('#fff0c0','#ffc04a',.4,1.6),glow('#d6ecff','#8fc8ff',.4,1.4)];
+ [[20,2.6],[24,6],[28,2.6],[32,6]].forEach(([x,z],i)=>{const l=add(new THREE.SphereGeometry(.22,16,12),pm[i%3],x,2.55,z,{cast:false});l.scale.y=1.25;cyl(.006,.006,.45,dark,x,2.75,z,4)});
+ [[8.2,3.2],[10.5,2.4],[12.8,3.2]].forEach(([x,z],i)=>{const l=add(new THREE.SphereGeometry(.22,16,12),pm[i%3],x,2.45,z,{cast:false});l.scale.y=1.25});
+ plight('#ffb38a',0,6,9,10.5,2.2,5.2)}
+
 // ---------- helpers for office.js ----------
 const onBridge=(x,z)=>x>BR.x0&&x<BR.x1&&Math.abs(z-BR.bz)<BR.half+.05;
 const groundY=(x,z)=>onBridge(x,z)?archY(z)+.04:(x>DECK.x0&&x<DECK.x1&&z>DECK.z0&&z<DECK.z1)?DECK.top:0;
@@ -201,7 +229,7 @@ const sparkM=glow('#ffd27a','#ff9a3a',2,3);const sparks=[];for(let i=0;i<24;i++)
 let fireLv=.35;
 function setFire(done){fireLv=Math.min(1,done/15);}
 // ---------- animation + mood ----------
-function tick(t){const k=.55+fireLv*1.1;fire.scale.set(k*(1+Math.sin(t*9)*.06),k*(1+Math.sin(t*7.3)*.12),k*(1+Math.cos(t*8)*.06));fire.position.y=.25+.4*k;fire2.scale.set(k,k*(1+Math.sin(t*11)*.15),k);fire2.position.y=.2+.3*k;fireL.intensity=fireL.userData.base*(.6+fireLv*.9)*(1+Math.sin(t*13)*.08+Math.sin(t*7)*.06);
+function tick(t){const k=.6+fireLv*.8;fire.scale.setScalar(k);tongues.forEach(m=>{const u=m.userData,f=1+Math.sin(t*9+u.ph)*.12+Math.sin(t*15.7+u.ph*2)*.07;m.scale.set(u.w*(1-(f-1)*.4),u.h*f,u.w*(1-(f-1)*.4));m.rotation.z=Math.sin(t*3.1+u.ph)*.12;m.rotation.x=Math.cos(t*2.7+u.ph)*.1;m.position.x=u.x+Math.sin(t*4+u.ph)*.03});halo.material.opacity=.45+Math.sin(t*11)*.06+Math.sin(t*6.3)*.05;fireL.intensity=fireL.userData.base*(.6+fireLv*.9)*(1+Math.sin(t*13)*.08+Math.sin(t*7)*.06);
  const ns=Math.round(4+fireLv*20);sparks.forEach((m,i)=>{m.visible=i<ns;if(!m.visible)return;const p=(t*.35+m.userData.p)%1;m.position.set(FIRE.x+Math.sin(i*3.1+t)*.25*p,.6+p*(1.6+fireLv*1.6),FIRE.z+Math.cos(i*2.3+t)*.25*p);m.scale.setScalar(1-p)});
  ripples.forEach((m,i)=>{m.position.x+=.004;if(m.position.x>36)m.position.x=0;m.material.opacity=.45+Math.sin(t*2+i)*.15})}
 function setMood(f){EM.forEach(([m,d,n])=>m.emissiveIntensity=d+(n-d)*f);LT.forEach(([l,d,n])=>{l.intensity=d+(n-d)*f;l.userData.base=l.intensity;l.visible=l.intensity>0});waterM.emissiveIntensity=.25+f*.15}

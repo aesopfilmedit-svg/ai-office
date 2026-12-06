@@ -35,7 +35,7 @@ controls.maxPolarAngle=1.25;controls.minPolarAngle=0;controls.minAzimuthAngle=-.
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,cam));
 // soft contact shadows (desktop only) and a gentle miniature (tilt-shift) blur at the top and bottom edges
 const HQ=Math.min(innerWidth,innerHeight)>700;
-const gtao=new GTAOPass(scene,cam,512,512);gtao.updateGtaoMaterial({radius:.9,distanceExponent:1,thickness:1.5,scale:1.1,samples:12});gtao.blendIntensity=.6;gtao.enabled=HQ;composer.addPass(gtao);
+const gtao=new GTAOPass(scene,cam,512,512);gtao.updateGtaoMaterial({radius:.9,distanceExponent:1,thickness:1.5,scale:1.1,samples:12});gtao.blendIntensity=.6;gtao.overrideVisibility=function(){const c=this._visibilityCache;this.scene.traverse(o=>{c.set(o,o.visible);if(o.isPoints||o.isLine||o.isSprite||o.material?.transparent||o.userData.noAO)o.visible=false})};gtao.enabled=HQ;composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(512,512),.5,.5,.9);composer.addPass(bloom);composer.addPass(new OutputPass());
 const tilt=new ShaderPass({uniforms:{tDiffuse:{value:null},res:{value:new THREE.Vector2(2,2)}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
  fragmentShader:'uniform sampler2D tDiffuse;uniform vec2 res;varying vec2 vUv;void main(){float d=smoothstep(.3,.6,abs(vUv.y-.5));vec4 c=vec4(0.);float t=0.;for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){float w=3.-length(vec2(i,j));c+=texture2D(tDiffuse,vUv+vec2(float(i),float(j))*d*2.6/res)*w;t+=w;}vec2 q=vUv-.5;gl_FragColor=vec4((c/t).rgb*(1.-dot(q,q)*.35),1.);}'});
@@ -322,7 +322,7 @@ function animBots(t){
 const MOODS={
 day:{bg:'#bfe6f5',f:0,sun:'#fff4e0',sunI:3.2,sunPos:[-18,30,-6],hemi:['#f4f7ff','#6f8a4f',1.25],lamp:.35,bulb:.6,led:.5,scr:1.2,bloom:.22,exp:1},
 dusk:{bg:'#f2b98c',f:.6,sun:'#ffb27a',sunI:2.2,sunPos:[-22,14,-10],hemi:['#ffd2b0','#4a3a2a',.9],lamp:.9,bulb:1.2,led:1,scr:1.4,bloom:.28,exp:1},
-night:{bg:'#141a33',f:1,sun:'#8ea0ff',sunI:.6,sunPos:[-18,30,-6],hemi:['#5c6aa8','#1b2030',.85],lamp:1,bulb:1.1,led:1,scr:1,bloom:.28,exp:1}};
+night:{bg:'#1d2547',f:1,sun:'#9fb0ff',sunI:.8,sunPos:[-18,30,-6],hemi:['#7d8acb','#2a3350',1.2],lamp:1,bulb:1.1,led:1,scr:1,bloom:.28,exp:1}};
 const timeMood=()=>{const h=new Date().getHours();return h>=6&&h<16?'day':h>=16&&h<19?'dusk':'night'};let mood=timeMood(),pal='nordic';
 setInterval(()=>{const m=timeMood();if(m!==mood){mood=m;applyMood()}},60000);
 function applyPal(){const P=PAL.nordic;for(const k in P)if(M[k])M[k].color.set(P[k])}
