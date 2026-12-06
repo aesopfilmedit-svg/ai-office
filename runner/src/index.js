@@ -118,6 +118,28 @@ async function usedToday(agentId) {
   return count || 0;
 }
 
+async function conversationPrompt(task, prompt) {
+  try {
+    const [{ data: conv }, { data: prev }] = await Promise.all([
+      sb.from('conversations').select('title,project_id').eq('id', task.conversation_id).maybeSingle(),
+      sb.from('tasks').select('id,agent_id,owner,created_by,status,spec').eq('conversation_id', task.conversation_id).lt('id', task.id).in('status', ['done', 'failed']).order('id', { ascending: false }).limit(12),
+    ]);
+    const { data: proj } = conv?.project_id ? await sb.from('projects').select('name').eq('id', conv.project_id).maybeSingle() : { data: null };
+    const me_ = names.get(task.created_by || task.owner) || '同事';
+    if (!prev?.length) return `（這是專案「${proj?.name || ''}」裡的對話「${conv?.title || ''}」，下指令的是 ${me_}）\n\n${prompt}`;
+    const { data: dets } = await sb.from('task_details').select('task_id,prompt,result').in('task_id', prev.map((t) => t.id));
+    const dm = new Map((dets || []).map((d) => [d.task_id, d]));
+    let budget = 14000; const lines = [];
+    for (const t of prev) { // 新到舊，超過長度就停
+      const d = dm.get(t.id); if (!d) continue;
+      const ai = `${names.get(t.owner) || ''}的 ${KIND_NAME[ready.get(t.agent_id)?.kind] || 'AI'}`;
+      const one = `【${names.get(t.created_by || t.owner) || '同事'} → ${ai}】${t.spec?.media ? '（產圖／產影片）' : ''}\n${(d.prompt || '').slice(0, 2000)}\n【${ai} 回覆】${t.status === 'failed' ? '（失敗）' : ''}\n${(d.result || '').slice(0, 3000)}`;
+      if (budget - one.length < 0) break; budget -= one.length; lines.unshift(one);
+    }
+    return `這是專案「${proj?.name || ''}」裡的對話「${conv?.title || ''}」。大家輪流在這個對話裡下指令，前面的內容如下（舊到新）：\n=====\n${lines.join('\n-----\n')}\n=====\n\n現在 ${me_} 說：\n${prompt}`;
+  } catch (e) { log('讀對話紀錄失敗：' + e.message); return prompt; }
+}
+
 async function runTask(task, slot) {
   const abort = new AbortController();
   busy.set(task.agent_id, { taskId: task.id, abort });
@@ -136,6 +158,8 @@ async function runTask(task, slot) {
         if (pd?.result) prompt = `這是一件接力工作。前一棒（${KIND_NAME[pk] || 'AI'}）已經完成，它的結果如下：\n-----\n${pd.result.slice(0, 12000)}\n-----\n\n現在輪到你，你這一棒要做的是：\n${prompt}`;
       }
     }
+    // 專案對話：把同一個對話前面的內容交給 AI，讓它接得上
+    if (task.conversation_id && !task.spec?.media) prompt = await conversationPrompt(task, prompt);
     // 產圖／產影片：先估點數，等主人確認後才真的產
     const media = task.spec?.media;
     if (media) prompt = await mediaPrompt(task, prompt);

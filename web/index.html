@@ -25,7 +25,7 @@
     <div class="head"><h1>AI 工作室</h1><p id="hello"></p></div>
     <div class="ctl">
       <div class="seg" id="sView"><button data-v="iso" aria-pressed="true">立體</button><button data-v="top" aria-pressed="false">平面圖</button></div>
-      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bWall">成果</button><button id="bLink">連結我的 AI</button><button id="bFam">名字／角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
+      <div class="act"><button class="pri" id="bIn">登入</button><button class="pri" id="bNew">派工</button><button id="bConv">專案對話</button><button id="bWall">成果</button><button id="bLink">連結我的 AI</button><button id="bFam">名字／角色</button><button id="bPw">執行程式密碼</button><button id="bOut">登出</button></div>
     </div>
   </section>
   <section class="tl" aria-label="今日時間軸">
@@ -48,7 +48,7 @@
     <div class="projrow"><label>專案<select id="nProj"></select></label><input id="nProjNew" maxlength="40" placeholder="新專案名稱" hidden></div>
     <div id="nSteps"></div>
     <button type="button" id="nAdd" class="add">＋ 加一步（接力）</button>
-    <p class="hint">詳細內容只有你和 AI 的主人看得到。接力時，前一步的結果會自動交給下一步。</p>
+    <p class="hint" id="nHint">詳細內容只有你和 AI 的主人看得到。接力時，前一步的結果會自動交給下一步。</p>
     <p id="nWarn" class="hint" hidden></p>
     <div class="row"><button type="button" id="nCancel">取消</button><button class="pri" id="nGo">送出</button></div>
   </form>
@@ -107,6 +107,24 @@
 <dialog id="dFam"><form id="fFam" method="dialog"><h2>名字和角色</h2><label>頭上顯示的名字（你的每一隻都會用這個名字）<input id="famName" maxlength="20" required></label><p class="hint" style="margin:0">你的 AI 會一起換成下面選的造型。</p><div class="accs" id="famList"></div><p id="famMsg" class="err"></p><div class="row"><button type="button" id="famCancel">取消</button><button class="pri">儲存</button></div></form></dialog>
 <dialog id="dWall" class="wall"><div class="wh"><h2>成果</h2><select id="wProj"></select><select id="wType"><option value="">全部類型</option><option value="image">圖片</option><option value="video">影片</option><option value="text">文字</option></select><button type="button" id="wClose">關閉</button></div>
 <div id="wGrid" class="wgrid"></div><p id="wMsg" class="hint"></p></dialog>
+<dialog id="dConv" class="wall conv"><div class="wh"><button type="button" id="cBack" class="cback" title="回列表">‹</button><h2 id="cHead">專案對話</h2><button type="button" id="cClose">關閉</button></div>
+<div class="cv">
+  <nav class="cnav">
+    <div class="cpr"><select id="cProj"></select><button type="button" id="cProjNew" title="新專案">＋ 專案</button></div>
+    <input id="cProjName" maxlength="40" placeholder="新專案名稱，按 Enter 建立" hidden>
+    <button type="button" id="cNew" class="cnew">＋ 新對話</button>
+    <input id="cNewName" maxlength="60" placeholder="對話名稱，按 Enter 建立" hidden>
+    <ul id="cList"></ul><p id="cListMsg" class="hint"></p>
+  </nav>
+  <section class="cchat">
+    <div id="cMsgs" class="cmsgs"></div>
+    <form id="cForm" class="ccomp">
+      <div class="cbar"><span>交給</span><select id="cAg"></select><button type="button" id="cMedia">🎨 產圖／影片</button></div>
+      <div class="cin"><textarea id="cText" rows="2" maxlength="20000" placeholder="輸入指令，Enter 送出（Shift+Enter 換行）"></textarea><button class="pri" id="cSend">送出</button></div>
+      <p id="cWarn" class="hint" hidden></p>
+    </form>
+  </section>
+</div></dialog>
 <dialog id="dLight" class="light"><button type="button" id="lClose">✕</button><div id="lBody"></div></dialog>
 </body>
 </html>

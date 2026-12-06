@@ -245,6 +245,125 @@ $('wClose').onclick = () => $('dWall').close();
 $('wProj').onchange = loadWall; $('wType').onchange = drawWall;
 $('bWall').onclick = () => { $('wProj').value = pf && S.projects.has(+pf) ? pf : $('wProj').value; $('dWall').showModal(); loadWall(); };
 
+
+/* ---------- 專案對話：專案底下很多對話，大家都能在對話裡下指令 ---------- */
+const C = { proj: null, conv: null, convs: [], msgs: [], open: new Set() };
+let cLoadT = null;
+const aiName = (a) => a ? `${a.owner === me.id ? '我的' : (S.profiles.get(a.owner)?.display_name || '同事') + '的'} ${TEAMS[KINDS.indexOf(a.kind)] || 'AI'}` : 'AI';
+const pname = (id) => id === me.id ? '我' : S.profiles.get(id)?.display_name || '同事';
+const MEDIA_RE = /\.(png|jpe?g|webp|gif|mp4|webm|mov)(\?|$)/i;
+const medHtml = (list) => list.length ? `<div class="cmed ${list.length === 1 ? 'one' : ''}">${list.map((x) => x.type === 'video' ? `<a href="${esc(x.src)}" target="_blank" rel="noopener"><video src="${esc(x.src)}" controls playsinline preload="metadata"></video></a>`
+  : x.type === 'audio' ? `<audio src="${esc(x.src)}" controls></audio>` : x.type === 'link' ? `<a href="${esc(x.src)}" target="_blank" rel="noopener">🔗 ${esc(x.src.slice(0, 60))}</a>` : `<a href="${esc(x.src)}" target="_blank" rel="noopener"><img src="${esc(x.src)}" alt="成品" loading="lazy"></a>`).join('')}</div>` : '';
+function drawCProj() {
+  const ps = projList();
+  if (!C.proj || !S.projects.has(C.proj)) C.proj = pf && S.projects.has(+pf) ? +pf : ps[0]?.id || null;
+  $('cProj').innerHTML = ps.length ? ps.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('') : '<option value="">（還沒有專案）</option>';
+  $('cProj').value = C.proj ?? '';
+}
+async function openConvs(convId) {
+  if (guest) return loginScreen();
+  drawCProj(); $('dConv').classList.remove('chatting');
+  if (!$('dConv').open) $('dConv').showModal();
+  await loadConvs();
+  if (convId) openConv(convId); else if (!C.conv || !C.convs.some((c) => c.id === C.conv)) { C.conv = null; if (innerWidth > 700 && C.convs[0]) openConv(C.convs[0].id); else drawMsgs(); }
+}
+async function loadConvs() {
+  $('cListMsg').textContent = '';
+  if (!C.proj) { C.convs = []; drawConvList(); $('cListMsg').textContent = '先按「＋ 專案」建立一個專案。'; return; }
+  const { data, error } = await sb.from('conversations').select('*').eq('project_id', C.proj).eq('archived', false).order('updated_at', { ascending: false });
+  if (error) { C.convs = []; drawConvList(); $('cListMsg').textContent = /relation|does not exist|schema cache/i.test(error.message) ? '資料庫還沒更新：請先在 Supabase 執行 upgrade-9-conversations.sql。' : '讀取失敗：' + error.message; return; }
+  C.convs = data; drawConvList();
+  if (!data.length) $('cListMsg').textContent = '這個專案還沒有對話。按「＋ 新對話」開始。';
+}
+function drawConvList() {
+  $('cList').innerHTML = C.convs.map((c) => `<li data-id="${c.id}" class="${c.id === C.conv ? 'on' : ''}"><b>${esc(c.title)}</b><small>${pname(c.created_by)} 開的・${new Date(c.updated_at).toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' })} ${hm(c.updated_at)}</small></li>`).join('');
+}
+function openConv(id) {
+  C.conv = id; C.open.clear(); drawConvList();
+  const c = C.convs.find((x) => x.id === id);
+  $('cHead').textContent = c ? c.title : '專案對話';
+  $('dConv').classList.add('chatting');
+  nOpts = dispatchable();
+  const keep = $('cAg').value; $('cAg').innerHTML = agOpts(keep || 'auto'); if (keep && [...$('cAg').options].some((o) => o.value === keep)) $('cAg').value = keep;
+  $('cMsgs').innerHTML = '<p class="cempty">讀取中…</p>'; loadMsgs();
+}
+async function loadMsgs() {
+  const id = C.conv; if (!id) return drawMsgs();
+  const { data: ts } = await sb.from('tasks').select('*').eq('conversation_id', id).order('created_at', { ascending: true }).limit(300);
+  const ids = (ts || []).map((t) => t.id);
+  const [{ data: ds }, { data: os }] = ids.length ? await Promise.all([sb.from('task_details').select('task_id,prompt,result').in('task_id', ids), sb.from('task_outputs').select('*').in('task_id', ids)]) : [{ data: [] }, { data: [] }];
+  const paths = [...new Set((os || []).flatMap((o) => (o.items || []).filter((x) => x.path).map((x) => x.path)))], signed = new Map();
+  for (let i = 0; i < paths.length; i += 100) { const { data: sg } = await sb.storage.from('outputs').createSignedUrls(paths.slice(i, i + 100), 3600); (sg || []).forEach((x) => x.signedUrl && signed.set(x.path, x.signedUrl)); }
+  if (id !== C.conv) return;
+  const dm = new Map((ds || []).map((d) => [d.task_id, d])), om = new Map((os || []).map((o) => [o.task_id, o]));
+  C.msgs = (ts || []).map((t) => { const o = om.get(t.id), d = dm.get(t.id);
+    let media = (o?.items || []).map((x) => ({ ...x, src: (x.path && signed.get(x.path)) || x.url })).filter((x) => x.src);
+    if (!media.length && t.status === 'done') media = [...new Set((d?.result || '').match(/https?:\/\/[^\s)<>"'\]]+/g) || [])].filter((u) => MEDIA_RE.test(u)).slice(0, 8).map((u) => ({ type: /\.(mp4|webm|mov)(\?|$)/i.test(u) ? 'video' : 'image', src: u }));
+    return { t, d, media }; });
+  drawMsgs();
+}
+function drawMsgs() {
+  $('cForm').classList.toggle('off', !C.conv);
+  if (!C.conv) { $('cMsgs').innerHTML = `<p class="cempty">${C.convs.length ? '從左邊選一個對話' : '先開一個新對話'}</p>`; return; }
+  const box = $('cMsgs'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  box.innerHTML = C.msgs.length ? C.msgs.map(({ t, d, media }) => {
+    const a = S.agents.get(t.agent_id), by = t.created_by || t.owner, mine = by === me.id, md = t.spec?.media;
+    const res = (d?.result || '').trim(), long = res.length > 900 && !C.open.has(t.id);
+    const live = ['queued', 'running', 'waiting'].includes(t.status);
+    const canOk = t.status === 'review' && mineT(t), e = t.spec?.estimate || {};
+    const body = live ? `<div class="ctxt cdots">${t.status === 'running' ? '正在做' : '排隊中'}</div>`
+      : t.status === 'review' ? `<div class="ctxt">預估要花 ${e.cost ?? '?'} 點${e.balance != null ? `，帳號還剩 ${e.balance} 點` : ''}。確認後才會開始產。</div>${canOk ? `<div class="crev"><button type="button" class="pri" data-k="ok" data-id="${t.id}">確認，開始產</button><button type="button" data-k="no" data-id="${t.id}">不要了</button></div>` : `<div class="crev">等 ${pname(by)} 確認點數</div>`}`
+      : t.status === 'cancelled' ? `<div class="ctxt" style="opacity:.6">已取消${t.note ? '（' + esc(t.note) + '）' : ''}</div>`
+      : `${res ? `<div class="ctxt ${long ? 'clip' : ''}">${esc(res)}</div>${long ? `<button type="button" class="cmore" data-k="more" data-id="${t.id}">展開全部</button>` : ''}` : (t.status === 'failed' ? `<div class="ctxt">失敗${t.note ? '：' + esc(t.note) : ''}</div>` : '')}${medHtml(media)}`;
+    return `<div class="cq ${mine ? 'me' : ''}"><div class="cwho"><b>${esc(pname(by))}</b><span>→ ${esc(aiName(a))}</span><span>${hm(t.created_at)}</span></div><div class="ctxt">${esc(d?.prompt || t.title)}</div>${md ? `<span class="cspec">${md.kind === 'video' ? '🎬 產影片' : '🖼️ 產圖'}・${esc(md.service === 'higgsfield' ? 'Higgsfield' : 'OpenArt')}${md.model ? '・' + esc(md.model) : ''}</span>` : ''}</div>
+      <div class="ca"><div class="cwho"><b>🤖 ${esc(aiName(a))}</b><span class="cst ${t.status}">${STATUS[t.status] || t.status}</span>${t.finished_at ? `<span>${hm(t.finished_at)}</span>` : ''}</div>${body}</div>`;
+  }).join('') : '<p class="cempty">還沒有人說話。在下面輸入第一個指令。</p>';
+  C.stick = atEnd || box.dataset.c !== String(C.conv); if (C.stick) box.scrollTop = box.scrollHeight; box.dataset.c = C.conv;
+}
+$('cMsgs').addEventListener('load', () => { if (C.stick) $('cMsgs').scrollTop = $('cMsgs').scrollHeight; }, true);
+$('cMsgs').addEventListener('scroll', () => { const b = $('cMsgs'); C.stick = b.scrollHeight - b.scrollTop - b.clientHeight < 80; });
+const reloadMsgs = () => { clearTimeout(cLoadT); cLoadT = setTimeout(loadMsgs, 400); };
+$('bConv').onclick = () => openConvs();
+$('cClose').onclick = () => $('dConv').close();
+$('cBack').onclick = () => { $('dConv').classList.remove('chatting'); $('cHead').textContent = '專案對話'; };
+$('cProj').onchange = async () => { C.proj = +$('cProj').value || null; C.conv = null; await loadConvs(); if (innerWidth > 700 && C.convs[0]) openConv(C.convs[0].id); else drawMsgs(); };
+$('cProjNew').onclick = () => { $('cProjName').hidden = !$('cProjName').hidden; if (!$('cProjName').hidden) $('cProjName').focus(); };
+$('cProjName').onkeydown = async (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault();
+  const name = $('cProjName').value.trim(); if (!name) return;
+  const r = await sb.from('projects').insert({ name }).select().single();
+  if (r.error) { $('cListMsg').textContent = '新增專案失敗：' + r.error.message; return; }
+  S.projects.set(r.data.id, r.data); drawProjSelects(); C.proj = r.data.id; $('cProjName').value = ''; $('cProjName').hidden = true; drawCProj(); C.conv = null; await loadConvs(); drawMsgs(); };
+$('cNew').onclick = () => { if (!C.proj) { $('cProjNew').click(); return; } $('cNewName').hidden = !$('cNewName').hidden; if (!$('cNewName').hidden) $('cNewName').focus(); };
+$('cNewName').onkeydown = async (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault();
+  const title = $('cNewName').value.trim(); if (!title || !C.proj) return;
+  const r = await sb.from('conversations').insert({ project_id: C.proj, title, created_by: me.id }).select().single();
+  if (r.error) { $('cListMsg').textContent = /relation|does not exist|schema cache/i.test(r.error.message) ? '資料庫還沒更新：請先在 Supabase 執行 upgrade-9-conversations.sql。' : '新增失敗：' + r.error.message; return; }
+  $('cNewName').value = ''; $('cNewName').hidden = true; C.convs.unshift(r.data); openConv(r.data.id); };
+$('cList').onclick = (e) => { const li = e.target.closest('li'); if (li) openConv(+li.dataset.id); };
+$('cMsgs').onclick = async (e) => { const b = e.target.closest('button[data-k]'); if (!b) return; const id = +b.dataset.id, k = b.dataset.k;
+  if (k === 'more') { C.open.add(id); drawMsgs(); return; }
+  const t = C.msgs.find((m) => m.t.id === id)?.t; if (!t) return; b.disabled = true;
+  if (k === 'ok') await sb.from('tasks').update({ status: 'queued', spec: { ...t.spec, approved: true }, note: '已確認點數' }).eq('id', id).eq('status', 'review');
+  if (k === 'no') await sb.from('tasks').update({ status: 'cancelled', finished_at: new Date().toISOString(), note: '估價後不產' }).eq('id', id).eq('status', 'review');
+  loadMsgs(); };
+$('cText').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('cForm').requestSubmit(); } };
+$('cForm').onsubmit = async (e) => {
+  e.preventDefault(); const text = $('cText').value.trim(); if (!text || !C.conv) return;
+  nOpts = dispatchable(); const id = $('cAg').value === 'auto' ? autoAgent() : $('cAg').value, a = S.agents.get(id);
+  const warn = (m) => { $('cWarn').hidden = !m; $('cWarn').textContent = m || ''; };
+  if (!a) return warn('沒有可以派工的 AI。');
+  $('cSend').disabled = true; warn('');
+  const r = await sb.from('tasks').insert({ agent_id: a.id, owner: a.owner, created_by: me.id, title: text.replace(/\s+/g, ' ').slice(0, 40), status: 'queued', project_id: C.proj, conversation_id: C.conv }).select().single();
+  let err = r.error;
+  if (!err) { err = (await sb.from('task_details').insert({ task_id: r.data.id, owner: a.owner, dispatcher: me.id, prompt: text })).error; if (err) await sb.from('tasks').update({ status: 'cancelled', note: '送出失敗' }).eq('id', r.data.id); }
+  $('cSend').disabled = false;
+  if (err) return warn('送出失敗：' + (err.message.includes('row-level') ? '對方沒有開放派工。' : /conversation/.test(err.message) ? '資料庫還沒更新：請先執行 upgrade-9-conversations.sql。' : err.message));
+  if (a.owner !== me.id || nOpts.find((v) => v.id === a.id)?.state === 'offline') warn(nOpts.find((v) => v.id === a.id)?.state === 'offline' ? '這個 AI 還沒上線，指令會先排隊。' : '');
+  $('cText').value = ''; S.tasks.set(r.data.id, r.data); render(); loadMsgs();
+};
+$('cMedia').onclick = () => { if (!C.conv) return; const c = C.convs.find((x) => x.id === C.conv);
+  openNew($('cAg').value, { conv: C.conv, proj: C.proj, title: c?.title, text: $('cText').value.trim() }); };
+
 /* ---------- 今日時間軸 ---------- */
 function renderTimeline(views) {
   const now = Date.now(), t0 = today0().getTime();
@@ -405,11 +524,15 @@ $('nSteps').addEventListener('click', (e) => {
   drawSteps();
 });
 $('nAdd').onclick = () => { const last = nSteps[nSteps.length - 1]?.ag; const other = nOpts.find((v) => v.mine && v.id !== last)?.id || 'auto'; nSteps.push({ ag: other, p: '' }); drawSteps(); };
-function openNew(agentId) {
+let nConv = null;
+function openNew(agentId, cv = null) {
   if (guest) return loginScreen();
-  nOpts = dispatchable();
-  nSteps = [{ ag: agentId || nOpts[0]?.id || 'auto', p: '' }];
-  $('nTitle').value = ''; $('nProj').value = pf && pf !== 'none' ? pf : ''; $('nProjNew').hidden = true; $('nProjNew').value = ''; drawSteps();
+  nOpts = dispatchable(); nConv = cv;
+  nSteps = [{ ag: agentId || nOpts[0]?.id || 'auto', p: cv?.text || '' }];
+  if (cv) { nSteps[0].media = newMedia(); if (!nOpts.find((x) => x.id === nSteps[0].ag && KINDS[x.team] === 'claude')) nSteps[0].ag = nOpts.find((x) => x.mine && KINDS[x.team] === 'claude')?.id || nSteps[0].ag; }
+  $('nTitle').value = cv ? (cv.text || cv.title || '').replace(/\s+/g, ' ').slice(0, 40) : ''; $('nProj').value = cv ? String(cv.proj) : pf && pf !== 'none' ? pf : ''; $('nProjNew').hidden = true; $('nProjNew').value = '';
+  $('nHint').dataset.t ??= $('nHint').textContent; $('nHint').textContent = cv ? '會放進對話「' + (cv.title || '') + '」，專案成員都看得到指令和成果。' : $('nHint').dataset.t;
+  document.querySelector('#dNew .projrow').hidden = !!cv; $('nAdd').hidden = !!cv; drawSteps();
   $('dNew').showModal(); $('nTitle').focus();
 }
 $('fNew').onsubmit = async (e) => {
@@ -434,6 +557,7 @@ $('fNew').onsubmit = async (e) => {
   for (let i = steps.length - 1; i >= 0 && !error; i--) {
     const st = steps[i], row = { agent_id: st.id, owner: st.a.owner, created_by: me.id, title, status: i ? 'waiting' : 'queued' };
     if (project_id) row.project_id = project_id;
+    if (nConv) Object.assign(row, { conversation_id: nConv.conv, project_id: nConv.proj });
     if (st.media) {
       const refs = [];
       for (const x of st.media.files) {
@@ -459,13 +583,15 @@ $('fNew').onsubmit = async (e) => {
     $('nWarn').hidden = false; $('nWarn').textContent = '送出失敗：' + (error.message.includes('row-level') ? '對方沒有開放派工。' : error.message.includes('status') || error.message.includes('chain') || error.message.includes('spec') || /bucket/i.test(error.message) ? '資料庫需要先更新（請執行升級 5 的 SQL）。' : error.message); return;
   }
   made.forEach((t) => S.tasks.set(t.id, t)); render(); $('dNew').close();
+  if (nConv) { if ($('cText').value.trim() === (nConv.text || '')) $('cText').value = ''; nConv = null; loadMsgs(); }
 };
 $('nCancel').onclick = () => $('dNew').close();
 
 /* ---------- 任務詳情 ---------- */
 let openTask = null;
 async function showTask(id) {
-  const t = S.tasks.get(id); if (!t || !(mineT(t) || (t.chain && chainOf(t.chain).some(mineT)))) return;
+  const t = S.tasks.get(id);
+  if (t?.conversation_id && !guest) { C.proj = t.project_id; return openConvs(t.conversation_id); } if (!t || !(mineT(t) || (t.chain && chainOf(t.chain).some(mineT)))) return;
   openTask = id;
   $('tTitle').textContent = t.title;
   $('tProjL').hidden = t.owner !== me.id;
@@ -676,7 +802,9 @@ async function start(user) {
   }
   render();
   sb.channel('office')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (p) => { if (p.eventType === 'DELETE') S.tasks.delete(p.old.id); else S.tasks.set(p.new.id, p.new); render(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (p) => { if (p.eventType === 'DELETE') S.tasks.delete(p.old.id); else S.tasks.set(p.new.id, p.new); render(); if ($('dConv').open && C.conv && p.new?.conversation_id === C.conv) reloadMsgs(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_outputs' }, (p) => { if ($('dConv').open && C.msgs.some((m) => m.t.id === p.new?.task_id)) reloadMsgs(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, (p) => { if ($('dConv').open && p.new?.project_id === C.proj) loadConvs(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'agents' }, (p) => { if (p.eventType === 'DELETE') S.agents.delete(p.old.id); else S.agents.set(p.new.id, p.new); render(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, (p) => { if (p.new?.id) { S.projects.set(p.new.id, p.new); drawProjSelects(); render(); } })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) S.profiles.set(p.new.id, p.new); render(); })
