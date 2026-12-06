@@ -129,8 +129,8 @@ const neon=glow('#ff5fa2','#ff3d8b',1.6,1.4);add(new THREE.TorusGeometry(.35,.04
 const BAR_STOOLS=[8.6,9.9,11.2,12.5];BAR_STOOLS.forEach(x=>{cyl(.2,.2,.07,gold,x,.82,4.85,14);cyl(.025,.025,.7,dark,x,.12,4.85,6)});
 const HIGH=[[7.3,5.6],[13.8,5.6]];HIGH.forEach(([x,z])=>{cyl(.42,.42,.05,stoneTop,x,1.05,z,20);cyl(.04,.04,.95,dark,x,.12,z,8);[0,2.1,4.2].forEach(a=>{cyl(.17,.17,.06,gold,x+Math.cos(a)*.75,.78,z+Math.sin(a)*.75,12);cyl(.02,.02,.66,dark,x+Math.cos(a)*.75,.12,z+Math.sin(a)*.75,6)})});
 const bulbs=glow('#fff3d6','#ffd27a',1,1.4);
-{const ps=[[6.6,1.0],[14.4,1.0],[14.6,6.9],[6.4,6.9]];ps.forEach(([x,z])=>cyl(.05,.06,3.2,dark,x,.06,z,6));
- for(let i=0;i<4;i++){const [ax,az]=ps[i],[bx,bz]=ps[(i+1)%4];new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax,3.2,az),new THREE.Vector3((ax+bx)/2,2.6,(az+bz)/2),new THREE.Vector3(bx,3.2,bz)).getPoints(12).forEach(p=>add(new THREE.SphereGeometry(.06,8,6),bulbs,p.x,p.y,p.z,{cast:false}))}}
+{const ps=[[6.4,6.9],[6.6,1.0],[14.4,1.0]];ps.forEach(([x,z])=>cyl(.05,.06,3.2,dark,x,.06,z,6));
+ for(let i=0;i<2;i++){const [ax,az]=ps[i],[bx,bz]=ps[i+1];new THREE.QuadraticBezierCurve3(new THREE.Vector3(ax,3.2,az),new THREE.Vector3((ax+bx)/2,2.6,(az+bz)/2),new THREE.Vector3(bx,3.2,bz)).getPoints(12).forEach(p=>add(new THREE.SphereGeometry(.06,8,6),bulbs,p.x,p.y,p.z,{cast:false}))}}
 plight('#ff8fc0',0,5,7,10.5,2.6,2.6);
 
 // ---------- campsite (south-east meadow) ----------
@@ -187,24 +187,18 @@ for(let i=0;i<9;i++){const l=add(new THREE.CylinderGeometry(.08,.08,.8,6),trunkM
 
 // ---------- night decorations: string lights over the work deck, bridge lanterns, more bar lights ----------
 {const bp=[];const sag=(a,b,h,dip,n)=>new THREE.QuadraticBezierCurve3(new THREE.Vector3(a[0],h,a[1]),new THREE.Vector3((a[0]+b[0])/2,h-dip,(a[1]+b[1])/2),new THREE.Vector3(b[0],h,b[1])).getPoints(n).forEach(p=>bp.push(p));
- // work deck: poles along both long edges, zig-zag strands across
- const F=[[18.15,.85],[22,.85],[26,.85],[30,.85],[34.25,.85]],K=[[18.15,7.55],[22,7.55],[26,7.55],[30,7.55],[34.25,7.55]];
- [...F,...K].forEach(([x,z])=>{cyl(.05,.06,3.0,wood2,x,.08,z,8);add(new THREE.SphereGeometry(.07,10,8),wood,x,3.1,z,{cast:false})});
- for(let i=0;i<F.length;i++){sag(F[i],K[i],3.05,.55,16);if(i<F.length-1){sag(F[i],K[i+1],3.05,.7,18);sag(F[i],F[i+1],3.05,.35,10);sag(K[i],K[i+1],3.05,.35,10)}}
- // bar: a second, lower canopy of lights criss-crossing
- sag([6.6,1.0],[14.6,6.9],3.0,.8,26);sag([14.4,1.0],[6.4,6.9],3.0,.8,26);
+ // work deck: low strand only along the back and left edges, so nothing hangs over the desks
+ const E=[[34.25,.85],[30,.85],[26,.85],[22,.85],[18.15,.85],[18.15,4.2],[18.15,7.55]];
+ E.forEach(([x,z])=>{cyl(.04,.05,1.7,wood2,x,.08,z,8);add(new THREE.SphereGeometry(.06,10,8),wood,x,1.8,z,{cast:false})});
+ for(let i=0;i<E.length-1;i++)sag(E[i],E[i+1],1.75,.3,12);
  // camp: extra strand between the tents
  sag([21.5,15.4],[22.4,20.6],2.6,.5,12);sag([29.5,15.0],[27.6,20.2],2.6,.5,12);
+ // bridge: bulbs along both hand rails
+ for(let z=BR.bz-BR.half;z<=BR.bz+BR.half+.01;z+=.32)[BR.x0+.06,BR.x1-.06].forEach(x=>bp.push(new THREE.Vector3(x,archY(z)+.68,z)));
  const bm=new THREE.InstancedMesh(new THREE.SphereGeometry(.065,8,6),bulbs,bp.length),o=new THREE.Object3D();bp.forEach((p,i)=>{o.position.copy(p);o.updateMatrix();bm.setMatrixAt(i,o.matrix)});bm.userData.nonav=1;scene.add(bm);
- if(bm.instanceColor===null){const cs=['#fff1c9','#ffd27a','#ffb3c7','#bfe3ff'].map(c=>new THREE.Color(c));bp.forEach((p,i)=>bm.setColorAt(i,cs[i%4]))}
- // bridge lanterns on the four corner posts
- const lm=glow('#fff0c8','#ffb347',.6,2.2);[[BR.x0+.06,BR.bz-BR.half],[BR.x0+.06,BR.bz+BR.half],[BR.x1-.06,BR.bz-BR.half],[BR.x1-.06,BR.bz+BR.half]].forEach(([x,z])=>{const y=archY(z)+.75;B(.2,.03,.2,wood2,x,y,z,{r:.01,cast:false});add(new THREE.SphereGeometry(.13,14,10),lm,x,y+.16,z,{cast:false});add(new THREE.ConeGeometry(.15,.1,8),wood2,x,y+.33,z,{cast:false})});
  plight('#ffc27a',0,5,6,(BR.x0+BR.x1)/2,1.4,BR.bz);
- // deck: warm fill at night so desks are readable, and paper lanterns
+ // deck: warm fill at night so desks are readable
  plight('#ffd9a8',0,7,12,22,3.4,4.2);plight('#ffd9a8',0,7,12,30,3.4,4.2);
- const pm=[glow('#ffd1dc','#ff8fb0',.4,1.6),glow('#fff0c0','#ffc04a',.4,1.6),glow('#d6ecff','#8fc8ff',.4,1.4)];
- [[20,2.6],[24,6],[28,2.6],[32,6]].forEach(([x,z],i)=>{const l=add(new THREE.SphereGeometry(.22,16,12),pm[i%3],x,2.55,z,{cast:false});l.scale.y=1.25;cyl(.006,.006,.45,dark,x,2.75,z,4)});
- [[8.2,3.2],[10.5,2.4],[12.8,3.2]].forEach(([x,z],i)=>{const l=add(new THREE.SphereGeometry(.22,16,12),pm[i%3],x,2.45,z,{cast:false});l.scale.y=1.25});
  plight('#ffb38a',0,6,9,10.5,2.2,5.2)}
 
 // ---------- helpers for office.js ----------

@@ -234,8 +234,7 @@ function sync(data){
   if(sp.seat){go(b,sp.seat,'toHelp');sp.seat.o=b.id;b.spot=sp.seat}else go(b,sp,'toHelp')}
  drawPodNames()}
 const podNm=[0,1,2].map(i=>{const e=document.createElement('div');e.className='podnm';ov.append(e);return e});
-const rtNm=(()=>{const e=document.createElement('div');e.className='podnm co';ov.append(e);return e})();
-function drawPodNames(){podNm.forEach((e,i)=>{const id=COLS[i],d=id&&list().find(b=>!b.person&&b.d.ownerId===id)?.d;e.textContent=d?(d.mine?'你':d.ownerName):'';e.style.display=d?'':'none'});rtNm.textContent=COMPANY?`🏢 ${COMPANY}`:'公司圓桌';}
+function drawPodNames(){podNm.forEach((e,i)=>{const id=COLS[i],d=id&&list().find(b=>!b.person&&b.d.ownerId===id)?.d;e.textContent=d?(d.mine?'你':d.ownerName):'';e.style.display=d?'':'none'});}
 const TALK=[['欸，{w}已經盯著螢幕好久了','對啊，連咖啡都沒喝','是不是被派了超大的需求？','我看八成是'],['聽說{w}的 commit 只寫了「fix」','哈哈，又是那樣','噓，小聲一點'],['你覺得{w}這次會一次就過嗎？','我賭不會','賭一杯咖啡'],['{w}剛剛是不是偷偷重構了整個專案？','真的假的','進度看起來還早'],['今天做了幾件？','幾件而已，現在放空中','羨慕，我還在等派工'],['等等去打桌球嗎？','好啊，輸的去泡咖啡','成交']];
 function endConvo(){if(!convo)return;[convo.a,convo.b].forEach(b=>{b.msg=null;b.bub.className='bub'});convo=null;tc=0}
 function convoTick(dt){
@@ -344,7 +343,7 @@ const v3=new THREE.Vector3();
 function proj(x,y,z){v3.set(x,y,z).project(cam);return[(v3.x+1)/2*host.clientWidth,(1-v3.y)/2*host.clientHeight]}
 const mins=ms=>{const m=Math.floor(ms/60000);return m<1?'剛開始':m<60?m+' 分':Math.floor(m/60)+' 時 '+(m%60)+' 分'};
 function overlay(){
- podNm.forEach((e,i)=>{const [x,y]=proj(SX[i],DY+1.45,.95);e.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`});{const [x,y]=proj(RT.x+.6,DY+1.6,RT.z-2.5);rtNm.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
+ podNm.forEach((e,i)=>{const [x,y]=proj(SX[i],DY+1.45,.95);e.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`});
  PODS.forEach(([cx,cz],p)=>{if(!tags[p])return;const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
  if(tipUntil&&tipAt){const [x,y]=proj(tipAt.x,1.8,tipAt.z);tip.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
@@ -371,7 +370,17 @@ function overlay(){
 /* ---------- loop ---------- */
 applyPal();applyMood();setView('iso');
 let last=performance.now(),acc=0;
-renderer.setAnimationLoop(ts=>{const dt=Math.min(.05,(ts-last)/1000);last=ts;step(dt);peekTick(dt);animBots(ts/1000);N.tick(ts/1000);controls.update();if(pix){const sh=scene.background;noNormal.forEach(o=>o.visible=false);const blobs=[];scene.traverse(o=>{if(o.material===blobM&&o.visible){blobs.push(o);o.visible=false}});scene.overrideMaterial=nrmMat;renderer.setRenderTarget(nrmRT);renderer.render(scene,cam);renderer.setRenderTarget(null);scene.overrideMaterial=null;noNormal.forEach(o=>o.visible=true);blobs.forEach(o=>o.visible=true)}composer.render();overlay();});
+// dashed route to the desk while a bot walks to work
+const DOTN=900,dotM=new THREE.InstancedMesh(new THREE.PlaneGeometry(.26,.09).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({transparent:true,opacity:1,depthWrite:false,toneMapped:false}),DOTN);dotM.frustumCulled=false;dotM.renderOrder=2;dotM.userData.nonav=1;dotM.setColorAt(0,new THREE.Color());scene.add(dotM);noNormal.push(dotM);
+const ringM=[];function pathDots(t){const o=new THREE.Object3D(),c=new THREE.Color();let n=0,r=0;
+ for(const b of list()){if(b.hidden||b.mode!=='toSeat'||!b.path.length)continue;c.set(TC[b.team]).lerp(new THREE.Color('#fff'),.2);const pts=[{x:b.x,z:b.z},...b.path];let carry=.45-((t*1.4)%.45);
+  for(let i=0;i<pts.length-1&&n<DOTN;i++){const a=pts[i],e=pts[i+1],L=Math.hypot(e.x-a.x,e.z-a.z);let d=carry;
+   for(;d<L&&n<DOTN;d+=.45){const u=d/L,x=a.x+(e.x-a.x)*u,z=a.z+(e.z-a.z)*u;if(Math.hypot(x-b.x,z-b.z)<.5)continue;o.position.set(x,N.groundY(x,z)+.07,z);o.rotation.set(0,-Math.atan2(e.z-a.z,e.x-a.x),0);o.updateMatrix();dotM.setMatrixAt(n,o.matrix);dotM.setColorAt(n,c);n++}
+   carry=d-L}
+  const e=pts[pts.length-1];let m=ringM[r];if(!m){m=new THREE.Mesh(new THREE.RingGeometry(.22,.3,24).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({transparent:true,depthWrite:false}));m.userData.nonav=1;scene.add(m);noNormal.push(m);ringM.push(m)}
+  m.visible=true;m.material.color.copy(c);m.material.opacity=.6+Math.sin(t*5)*.3;m.scale.setScalar(1+Math.sin(t*5)*.12);m.position.set(e.x,N.groundY(e.x,e.z)+.035,e.z);r++}
+ dotM.count=n;dotM.instanceMatrix.needsUpdate=true;if(dotM.instanceColor)dotM.instanceColor.needsUpdate=true;for(let i=r;i<ringM.length;i++)ringM[i].visible=false}
+renderer.setAnimationLoop(ts=>{const dt=Math.min(.05,(ts-last)/1000);last=ts;step(dt);peekTick(dt);animBots(ts/1000);N.tick(ts/1000);pathDots(ts/1000);controls.update();if(pix){const sh=scene.background;noNormal.forEach(o=>o.visible=false);const blobs=[];scene.traverse(o=>{if(o.material===blobM&&o.visible){blobs.push(o);o.visible=false}});scene.overrideMaterial=nrmMat;renderer.setRenderTarget(nrmRT);renderer.render(scene,cam);renderer.setRenderTarget(null);scene.overrideMaterial=null;noNormal.forEach(o=>o.visible=true);blobs.forEach(o=>o.visible=true)}composer.render();overlay();});
 return{setDone(n){N.setFire(n)},sync,setPix(v){pix=v==='on';resize();applyMood()},setMood(v){mood=v;applyMood()},setPal(v){pal=v;applyPal();applyMood()},setView,
  focus(id){const b=bots.get(id);if(!b)return;const off=cam.position.clone().sub(controls.target);controls.target.set(b.x,1,b.z);cam.position.copy(controls.target).add(off);cam.zoom=2.2;cam.updateProjectionMatrix();controls.update()}};
 }
