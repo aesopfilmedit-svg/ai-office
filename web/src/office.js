@@ -169,7 +169,7 @@ function addBot(d){
  b.nm=document.createElement('div');b.nm.className='nm';
  b.rl=document.createElement('div');b.rl.className='rl';
  ov.append(b.bub,b.pr,b.lo,b.nm,b.rl);
- if(d.state==='offline'){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
+ if(d.state==='offline'||d.sleepy){b.hidden=true;b.mode='sleep';place(b,b.seat)}else if(d.state==='working'||d.state==='queued'){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
 function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl].forEach(e=>e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
 function sync(data){
@@ -179,6 +179,7 @@ function sync(data){
   if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);b.d=d;
   const busy=d.state==='working'||d.state==='queued';
   if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
+  else if(d.sleepy&&!busy){if(!b.hidden&&b.mode!=='toTent'){const t=N.TENTS[tentOf(b)];go(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}},'toTent')}}
   else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
   if(!b.hidden){if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);
   if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
@@ -208,6 +209,7 @@ function fishTick(dt){for(const s of SP){if(!s.rod)continue;const b=list().find(
  if(r.jump<0){r.next-=dt;if(r.next<=0){r.jump=0;r.fish.visible=true;say(b,pick(['釣到了！🐟','哇，好大一條！','又是小魚…放回去吧','今晚加菜！']),2.6);b.timer=Math.max(b.timer,6)}}
  else{r.jump+=dt/1.1;const p=r.jump;r.fish.position.set(r.bob.x,.05+Math.sin(p*Math.PI)*1.1,r.bob.z-p*.9);r.fish.rotation.x=(p-.5)*2.4;if(p>=1){r.jump=-1;r.fish.visible=false;r.next=rnd(10,22)}}}}
 // 2) tents: characters whose AI is offline sleep inside; click a tent to peek
+const ZZ=N.TENTS.map(()=>{const e=document.createElement('div');e.className='zzz';e.innerHTML='<i>z</i><i>z</i><i>Z</i>';e.style.display='none';ov.append(e);return e});
 const tentOf=b=>{let h=0;for(const c of b.id)h=(h*31+c.charCodeAt(0))>>>0;return h%N.TENTS.length};
 const tip=document.createElement('div');tip.className='bub';ov.append(tip);let tipUntil=0,tipAt=null;
 function peekTent(i){const t=N.TENTS[i];const z=list().filter(b=>b.hidden&&tentOf(b)===i);
@@ -221,7 +223,7 @@ renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const
 function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
  for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
-   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else{b.mode='rest';b.timer=rnd(9,20)}}}
+   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep'}else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
   else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
@@ -278,6 +280,7 @@ function overlay(){
  PODS.forEach(([cx,cz],p)=>{if(!tags[p])return;const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
  if(tipUntil&&tipAt){const [x,y]=proj(tipAt.x,1.8,tipAt.z);tip.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
+ {const sl=new Set(list().filter(b=>b.hidden&&b.d.state!=='offline'&&!(b.sleepUntil>now)).map(tentOf));N.TENTS.forEach((t,i)=>{const on=sl.has(i);ZZ[i].style.display=on?'':'none';if(on){const [x,y]=proj(t.g.position.x,1.9,t.g.position.z);ZZ[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}})}
  for(const b of list()){const hv=b.hidden&&!(b.sleepUntil>now);b.nm.style.visibility=b.lo.style.visibility=hv?'hidden':'';const [x,y]=proj(b.x,b.y+(b.hidden?.9:view==='top'?.6:1.68),b.z);
   if(b.msg)b.bub.style.transform=`translate(${x}px,${y-4}px) translate(-50%,-100%)`;
   const w=b.mode==='seat'&&b.d.state==='working';b.pr.style.display=w?'flex':'none';

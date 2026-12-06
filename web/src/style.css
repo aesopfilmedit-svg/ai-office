@@ -239,3 +239,7 @@ dialog.light h3{margin:0 30px 12px 0}
 .lsum{white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg);border-radius:10px;padding:10px;max-height:300px;overflow:auto}
 .wh select{width:auto;max-width:220px}
 .tproj{display:flex;gap:8px;align-items:center;font-size:13px;margin:4px 0}.tproj select{width:auto;font-size:13px;padding:4px 6px}
+.zzz{position:absolute;left:0;top:0;pointer-events:none;font-weight:800;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.6);font-size:16px;white-space:nowrap}
+.zzz i{display:inline-block;font-style:normal;animation:zz 2.4s ease-in-out infinite;opacity:0}
+.zzz i:nth-child(1){font-size:14px;animation-delay:0s}.zzz i:nth-child(2){font-size:19px;animation-delay:.6s}.zzz i:nth-child(3){font-size:25px;animation-delay:1.2s}
+@keyframes zz{0%{opacity:0;transform:translate(0,6px)}30%{opacity:1}100%{opacity:0;transform:translate(8px,-16px)}}
