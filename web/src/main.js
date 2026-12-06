@@ -122,7 +122,7 @@ function agentView() {
     return {
       id: a.id, a, team, slot: byKind[a.kind], mine: a.owner === me.id, ownerName: prof?.display_name || '同事', ownerId: a.owner, company: !!prof?.is_company,
       accessory: prof?.accessory ?? 0, state, task: run || q, startedAt: run?.started_at ? new Date(run.started_at).getTime() : null,
-      lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay, barfly, sleepy,
+      lowQuota: a.owner === me.id && quotaLeft(a) < 20, relay, barfly, sleepy, sleepAt: lastEnd + 5 * 3600_000,
     };
   }).filter((v) => S.profiles.has(v.a.owner) && ACTIVE.includes(v.a.kind));
 }
@@ -138,7 +138,7 @@ function officeViews(views) {
     const lastEnd = Math.max(today0().getTime(), ...ts.map((t) => new Date(t.finished_at || t.started_at || t.created_at).getTime()));
     const idle = Date.now() - lastEnd;
     return { id: 'p-' + p.id, person: true, team: 0, ownerId: p.id, ownerName: p.display_name || '同事', accessory: p.accessory ?? 0, mine: p.id === me.id,
-      state: act ? 'helping' : 'idle', target: act?.agent_id || null, barfly: !act && idle > 30 * 60_000, sleepy: !act && idle > 5 * 3600_000 };
+      state: act ? 'helping' : 'idle', target: act?.agent_id || null, barfly: !act && idle > 30 * 60_000, sleepy: !act && idle > 5 * 3600_000, sleepAt: lastEnd + 5 * 3600_000 };
   });
   return [...ai, ...people];
 }

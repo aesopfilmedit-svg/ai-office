@@ -159,7 +159,7 @@ function navPath(from,to){
  let pts=cells.map(c=>({x:(c%NW+.5)*NC,z:(Math.floor(c/NW)+.5)*NC}));pts[0]={x:from.x,z:from.z};pts[pts.length-1]={x:to.x,z:to.z};
  const out=[pts[0]];let a=0;while(a<pts.length-1){let b=pts.length-1;while(b>a+1&&!clear(pts[a].x,pts[a].z,pts[b].x,pts[b].z))b--;out.push(pts[b]);a=b}
  return out.slice(1)}
-window.__nav={blocked,NW,ND,NC,SP,seats:allSeats,navPath};
+window.__nav={blocked,NW,ND,NC,SP,seats:allSeats,navPath,get dbg(){return{peekTent,controls,cam,list,THREE}}};
 
 /* ---------- live bots (driven by real data) ---------- */
 let now=0,convo=null,tc=0;
@@ -183,9 +183,9 @@ function addBot(d){
  b.nm=document.createElement('div');b.nm.className='nm';
  b.rl=document.createElement('div');b.rl.className='rl';
  ov.append(b.bub,b.pr,b.lo,b.nm,b.rl);
- if(d.person&&d.target&&!d.sleepy){place(b,N.TENTS[tentOf(b)]);b.snap=true}else if(d.state==='offline'||d.sleepy){b.hidden=true;b.mode='sleep';place(b,d.person?N.TENTS[tentOf(b)]:b.seat)}else if(!d.person&&(d.state==='working'||d.state==='queued')){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
+ if(d.person&&d.target&&!d.sleepy){place(b,N.TENTS[tentOf(b)]);b.snap=true}else if(d.state==='offline'||d.sleepy){b.hidden=true;b.mode='sleep';place(b,d.person?N.TENTS[tentOf(b)]:b.seat);tuck(b)}else if(!d.person&&(d.state==='working'||d.state==='queued')){place(b,b.seat);b.mode='seat'}else{const s=pickSpot(b);if(s){s.o=b.id;b.spot=s;place(b,s)}else place(b,b.seat)}
  bots.set(d.id,b);return b}
-function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl].forEach(e=>e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
+function removeBot(b){if(b.spot)b.spot.o=null;if(convo&&(convo.a===b||convo.b===b))endConvo();scene.remove(b.g,b.sh);[b.bub,b.pr,b.lo,b.nm,b.rl,b.zz].forEach(e=>e&&e.remove());if(b.link){scene.remove(b.link)}bots.delete(b.id)}
 // which desk column belongs to whom; the company account sits at the round table
 let COLS=[],COMPANY=null;
 function helpSpot(b,T,rank){
@@ -193,8 +193,16 @@ function helpSpot(b,T,rank){
  const S=T.seat,O=[[-.8,.15],[.8,.15],[-.55,.85],[.55,.85],[0,1.05],[-1.05,.75],[1.05,.75],[-.3,1.45],[.3,1.45]][rank%9];
  const c=Math.cos(S.ry),sn=Math.sin(S.ry);
  const x=S.x-O[0]*c-O[1]*sn,z=S.z+O[0]*sn-O[1]*c;return{x,z,ry:S.ry,app:{x,z}}}
+const bedPos=bd=>{const T=N.TENTS[bd.i];return bd.out?T.out[Math.min(bd.k,2)]:T.inside[bd.k]};
+const bedGo=bd=>{const p=bedPos(bd);if(bd.out){const a=p.chair?{x:p.x+Math.sin(p.ry)*.75,z:p.z+Math.cos(p.ry)*.75}:{x:p.x,z:p.z};return{x:p.x,z:p.z,ry:p.ry,app:a}}const T=N.TENTS[bd.i];return{x:T.x,z:T.z,ry:T.ry,app:{x:T.x,z:T.z}}};
+function tuck(b){const bd=b.d.bed;b.out=!!bd?.out;if(!bd)return;const p=bedPos(bd);b.x=p.x+(bd.out&&bd.k>2?(bd.k-2)*.5:0);b.z=p.z;b.ry=p.ry;b.y=p.chair?.12:.14;b.roll=p.roll||0;b.chair=!!p.chair}
+// sleepers: first to fall asleep gets a spot inside (3 per tent), the rest sleep outside it
+function beds(data){const cnt=N.TENTS.map(()=>0);
+ data.filter(d=>{d.bed=null;const busy=d.person?!!d.target:(d.state==='working'||d.state==='queued');return d.sleepy&&!busy&&d.state!=='offline'})
+  .sort((a,b)=>(a.sleepAt||0)-(b.sleepAt||0)||(a.id<b.id?-1:1))
+  .forEach(d=>{const i=tentOf(d),n=cnt[i]++;d.bed=n<3?{i,k:n,out:false}:{i,k:n-3,out:true}})}
 function sync(data){
- const seen=new Set();
+ const seen=new Set();beds(data);
  COLS=[];COMPANY=null;for(const d of data){if(d.person)continue;if(d.company){COMPANY=COMPANY||d.ownerName;continue}if(!COLS.includes(d.ownerId))COLS.push(d.ownerId)}
  COLS=COLS.slice(0,3);
  for(const d of data){if(!d.person){const col=COLS.indexOf(d.ownerId);d.seatRef=d.company?ROUND[d.team===0?0:3]:col>=0&&seats[d.team]?seats[d.team][col]:null;if(!d.seatRef)continue}
@@ -204,8 +212,9 @@ function sync(data){
   if(!d.person&&b.seat!==d.seatRef){b.seat=d.seatRef;if(b.mode==='seat'||b.mode==='toSeat')goSeat(b)}
   const busy=d.person?!!d.target:(d.state==='working'||d.state==='queued');
   if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
-  else if(d.sleepy&&!busy){if(!b.hidden&&b.mode!=='toTent'){const t=N.TENTS[tentOf(b)];go(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}},'toTent')}}
-  else if(b.hidden){b.hidden=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
+  else if(d.sleepy&&!busy&&d.bed){if(!b.hidden&&b.mode!=='toTent')go(b,bedGo(d.bed),'toTent');else if(b.hidden)tuck(b)}
+  else if(b.hidden){b.hidden=false;b.out=false;b.sleepUntil=0;const t=N.TENTS[tentOf(b)];place(b,{x:t.x,z:t.z,ry:t.ry,app:{x:t.x,z:t.z}});b.mode='rest';if(!busy)goSpot(b)}
+  b.nm.textContent=d.ownerName;b.nm.style.display=d.ownerName?'':'none';
   if(b.hidden)continue;
   if(d.person){if(!busy){if(b.mode==='help'||b.mode==='toHelp')goSpot(b)}else if(b.helpFor!==d.target||(b.mode!=='help'&&b.mode!=='toHelp'))b.wantHelp=true}
   else{if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
@@ -245,19 +254,23 @@ function fishTick(dt){for(const s of SP){if(!s.rod)continue;const b=list().find(
  else{r.jump+=dt/1.1;const p=r.jump;r.fish.position.set(r.bob.x,.05+Math.sin(p*Math.PI)*1.1,r.bob.z-p*.9);r.fish.rotation.x=(p-.5)*2.4;if(p>=1){r.jump=-1;r.fish.visible=false;r.next=rnd(10,22)}}}}
 // 2) tents: characters whose AI is offline sleep inside; click a tent to peek
 const ZZ=N.TENTS.map(()=>{const e=document.createElement('div');e.className='zzz';e.innerHTML='<i>z</i><i>z</i><i>Z</i>';e.style.display='none';ov.append(e);return e});
+const TL=N.TENTS.map(()=>{const e=document.createElement('div');e.className='tentlb';e.style.display='none';ov.append(e);return e});
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const tentOf=b=>{let h=0;for(const c of b.id)h=(h*31+c.charCodeAt(0))>>>0;return h%N.TENTS.length};
 const tip=document.createElement('div');tip.className='bub';ov.append(tip);let tipUntil=0,tipAt=null;
 let peek=null;
 function seeThrough(t,on){t.g.traverse(o=>{if(!o.isMesh)return;if(on){if(!o.userData.m0){o.userData.m0=o.material;o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.16;o.material.depthWrite=false}}else if(o.userData.m0){o.material.dispose();o.material=o.userData.m0;delete o.userData.m0}})}
-function peekTent(i){if(peek)endPeek(true);const t=N.TENTS[i],c=t.g.position;const z=list().filter(b=>b.hidden&&tentOf(b)===i);
+function peekTent(i){if(peek)endPeek(true);const t=N.TENTS[i],c=t.g.position;const z=list().filter(b=>b.hidden&&b.d.bed&&b.d.bed.i===i&&!b.d.bed.out);
  peek={i,t,until:now+9,k:0,back:false,from:{tg:controls.target.clone(),pos:cam.position.clone(),zoom:cam.zoom},to:new THREE.Vector3(c.x,.5,c.z)};
- seeThrough(t,true);controls.maxZoom=8;
+ {const [ax,ay]=proj(c.x,0,c.z),[bx,by]=proj(c.x+1,0,c.z),[cx2,cy2]=proj(c.x,0,c.z+1),u=Math.max(Math.hypot(bx-ax,by-ay),Math.hypot(cx2-ax,cy2-ay));peek.zt=Math.min(30,Math.max(cam.zoom,cam.zoom*.85*Math.min(host.clientWidth,host.clientHeight)/(u*3.6)))}
+ seeThrough(t,true);controls.maxZoom=Math.max(8,peek.zt);
  if(!z.length){peek.until=now+3;tip.textContent=pick(['帳篷裡沒有人','空空的，只有睡袋','裡面只有一盞手電筒']);tip.className='bub on';tipUntil=now+3;tipAt={x:c.x,z:c.z};return}
- z.forEach((b,k)=>{const off=(k-(z.length-1)/2)*.6;b.x=c.x+Math.cos(t.ry)*off;b.z=c.z-Math.sin(t.ry)*off;b.ry=t.ry;b.y=.14;b.sleepUntil=now+9;if(k<2)say(b,pick(['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）','（夢到被派了超大的需求）']),8)})}
+ const lines=['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）','（夢到被派了超大的需求）','（翻身）','（磨牙）'].sort(()=>Math.random()-.5);
+ z.forEach((b,k)=>{tuck(b);b.sleepUntil=now+9;b.peekK=k;b.peekN=z.length;say(b,(b.d.person?(b.d.ownerName||''):shortName(b.d))+'：'+lines[k],8);b.bub.classList.add('slp')})}
 function endPeek(now_){if(!peek)return;if(now_){seeThrough(peek.t,false);list().forEach(b=>{if(b.hidden)b.sleepUntil=0});const f=peek.from;controls.target.copy(f.tg);cam.position.copy(f.pos);cam.zoom=f.zoom;cam.updateProjectionMatrix();controls.maxZoom=3.5;peek=null;return}peek.back=true;peek.k=1}
 function peekTick(dt){if(!peek)return;const p=peek;if(!p.back&&now>p.until){p.back=true;list().forEach(b=>{if(b.hidden)b.sleepUntil=0})}
  p.k=Math.max(0,Math.min(1,p.k+(p.back?-dt:dt)/.7));const e=p.k<.5?2*p.k*p.k:1-Math.pow(-2*p.k+2,2)/2;
- const off=p.from.pos.clone().sub(p.from.tg);controls.target.lerpVectors(p.from.tg,p.to,e);cam.position.copy(controls.target).add(off);cam.zoom=p.from.zoom+(Math.max(7,p.from.zoom)-p.from.zoom)*e;cam.updateProjectionMatrix();
+ const off=p.from.pos.clone().sub(p.from.tg);controls.target.lerpVectors(p.from.tg,p.to,e);cam.position.copy(controls.target).add(off);cam.zoom=p.from.zoom+((p.zt||7)-p.from.zoom)*e;cam.updateProjectionMatrix();
  if(p.back&&p.k<=0){seeThrough(p.t,false);controls.maxZoom=3.5;peek=null}}
 const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
 renderer.domElement.addEventListener('pointerdown',e=>downAt=[e.clientX,e.clientY]);
@@ -267,14 +280,17 @@ renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const
 function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
  for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
-   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep'}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
+   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep';tuck(b)}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
   else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){
  for(const s of allSeats){s.screen.material=M.screenOff;s.used=false}for(const s of ROUND){s.screen.material=M.screenOff;s.used=false}
- for(const b of list()){const vis=!b.hidden||b.sleepUntil>now;b.g.visible=b.sh.visible=vis;if(b.hidden){if(vis){b.g.position.set(b.x,b.y,b.z);b.g.rotation.order='YXZ';b.g.rotation.set(-Math.PI/2+.12+Math.sin(t*1.6)*.03,b.ry,0);b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;
+ for(const b of list()){const vis=!b.hidden||b.sleepUntil>now;b.g.visible=b.sh.visible=vis;if(b.hidden&&b.out){b.g.visible=b.sh.visible=true}if(b.hidden){if(b.g.visible){b.g.position.set(b.x,b.y,b.z);b.g.rotation.order='YXZ';const br=Math.sin(t*1.6+b.x)*.03;
+   if(b.chair){b.g.rotation.set(-.42+br,b.ry,.22);b.head.rotation.set(.35,0,.3);b.feet.forEach(f=>f.visible=false)}
+   else{b.g.rotation.set(-Math.PI/2+.12+br,b.ry,b.roll||0);b.head.rotation.set(0,0,.25);b.arms[0].rotation.x=-2.6;b.arms[1].rotation.x=.4;b.feet.forEach(f=>f.visible=true)}
+   b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;b.g.rotation.z=0;
  const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
  if(walk)y=N.groundY(b.x,b.z);if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
@@ -325,8 +341,19 @@ function overlay(){
  PODS.forEach(([cx,cz],p)=>{if(!tags[p])return;const [x,y]=proj(cx,0,cz);tags[p].style.transform=`translate(${x}px,${y}px) translate(0,-50%)`});
  ZN.forEach(z=>{const [x,y]=proj(z.x,.1,z.z);z.e.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;z.e.style.opacity=view==='top'?1:0});
  if(tipUntil&&tipAt){const [x,y]=proj(tipAt.x,1.8,tipAt.z);tip.style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
- {const sl=new Set(list().filter(b=>b.hidden&&b.d.state!=='offline'&&!(b.sleepUntil>now)).map(tentOf));N.TENTS.forEach((t,i)=>{const on=sl.has(i);ZZ[i].style.display=on?'':'none';if(on){const [x,y]=proj(t.g.position.x,1.9,t.g.position.z);ZZ[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}})}
- for(const b of list()){const hv=b.hidden&&!(b.sleepUntil>now);b.nm.style.visibility=b.lo.style.visibility=hv?'hidden':'';const [x,y]=proj(b.x,b.y+(b.hidden?.9:view==='top'?.6:1.68),b.z);
+ {const sl=list().filter(b=>b.hidden&&b.d.bed);N.TENTS.forEach((t,i)=>{const mine=sl.filter(b=>b.d.bed.i===i).sort((a,c)=>(a.d.sleepAt||0)-(c.d.sleepAt||0));const ins=mine.filter(b=>!b.d.bed.out);
+  const on=ins.some(b=>!(b.sleepUntil>now));ZZ[i].style.display=on?'':'none';if(on){const [x,y]=proj(t.g.position.x,1.9,t.g.position.z);ZZ[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
+  const lb=TL[i];lb.style.display=mine.length?'':'none';if(mine.length){const h=mine.map(b=>`<div><b>${esc(b.d.person?(b.d.ownerName||''):shortName(b.d))}</b> ${mins(Date.now()-(b.d.sleepAt||Date.now()))}${b.d.bed.out?' <i>外面</i>':''}</div>`).join('');if(lb._h!==h){lb.innerHTML=`<p>💤 ${ins.length}/3</p>`+h;lb._h=h}
+   const pk=peek&&peek.i===i;lb.classList.toggle('pk',!!pk);if(pk)lb.style.transform='';else if(peek)lb.style.display='none';else{const c=t.g.position,[x,y]=proj(c.x,2.3,c.z);lb.style.transform=`translate(${x}px,${y-26}px) translate(-50%,-100%)`}}})}
+ for(const b of list()){const hv=b.hidden&&!b.g.visible;b.nm.style.visibility=b.lo.style.visibility=hv?'hidden':'';
+  if(b.hidden&&b.g.visible){// asleep and visible: name at the feet, words away from the face
+   const [fx,fy]=proj(b.x+Math.sin(b.ry)*.2,.05,b.z+Math.cos(b.ry)*.2);b.nm.style.opacity=1;b.nm.style.transform=`translate(${fx}px,${fy}px) translate(-50%,0)`;
+   if(!b.zz){b.zz=document.createElement('div');b.zz.className='zzz';b.zz.innerHTML='<i>z</i><i>z</i><i>Z</i>';ov.append(b.zz)}
+   b.zz.style.display=b.out?'':'none';if(b.out){const [hx,hy]=proj(b.x-Math.sin(b.ry)*.9,.6,b.z-Math.cos(b.ry)*.9);b.zz.style.transform=`translate(${hx+26}px,${hy-10}px) translate(0,-100%)`}
+   if(b.msg){const W=host.clientWidth,n=b.peekN||1,k=b.peekK||0;b.bub.style.transform=W<700?`translate(12px,${88+k*40}px)`:`translate(${W*(k+.5)/n}px,96px) translate(-50%,0)`}
+   b.pr.style.display=b.lo.style.display=b.rl.style.display='none';continue}
+  if(b.zz)b.zz.style.display='none';
+  const [x,y]=proj(b.x,b.y+(view==='top'?.6:1.68),b.z);
   if(b.msg)b.bub.style.transform=`translate(${x}px,${y-4}px) translate(-50%,-100%)`;
   const w=b.mode==='seat'&&b.d.state==='working';b.pr.style.display=w?'flex':'none';
   if(w){b.pr.style.transform=`translate(${x}px,${y}px) translate(-50%,-50%)`;b.pr.lastChild.textContent=b.d.startedAt?mins(Date.now()-b.d.startedAt):''}

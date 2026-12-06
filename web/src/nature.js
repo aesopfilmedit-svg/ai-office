@@ -146,10 +146,17 @@ const dome=(x,z,ry,m)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotati
 dome(31.6,18.4,-.4,canvas3);
 // camping chairs + small fire + lantern + picnic table
 const CAMP={x:27.6,z:20.2},campSeats=[];
-const campChair=(x,z,ry,c)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);const cm=M(c,{r:.9});add(new THREE.BoxGeometry(.55,.04,.5),cm,0,.38,0,{p:g});const bk=add(new THREE.BoxGeometry(.55,.6,.04),cm,0,.7,-.27,{p:g});bk.rotation.x=-.2;
- [-1,1].forEach(e=>add(new THREE.BoxGeometry(.04,.04,.5),M('#333'),e*.3,.55,0,{p:g}));[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([i,k])=>add(new THREE.CylinderGeometry(.015,.015,.5,5),M('#333'),i*.25,.2,k*.22,{p:g}));campSeats.push({x,z,ry})};
+const campChair=(x,z,ry,c,seat=true)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;scene.add(g);const cm=M(c,{r:.9});add(new THREE.BoxGeometry(.55,.04,.5),cm,0,.38,0,{p:g});const bk=add(new THREE.BoxGeometry(.55,.6,.04),cm,0,.7,-.27,{p:g});bk.rotation.x=-.2;
+ [-1,1].forEach(e=>add(new THREE.BoxGeometry(.04,.04,.5),M('#333'),e*.3,.55,0,{p:g}));[[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([i,k])=>add(new THREE.CylinderGeometry(.015,.015,.5,5),M('#333'),i*.25,.2,k*.22,{p:g}));if(seat)campSeats.push({x,z,ry})};
 const ring2=add(new THREE.TorusGeometry(.45,.12,6,10),rockM,CAMP.x,.08,CAMP.z);ring2.rotation.x=Math.PI/2;add(new THREE.ConeGeometry(.22,.55,7),glow('#ffb347','#ff7a1a',2.2,3),CAMP.x,.4,CAMP.z,{cast:false});
 plight('#ff9a4a',4,14,8,CAMP.x,.9,CAMP.z);
+// spots outside each tent for overflow sleepers (tent holds 3): a camp chair, then the grass
+{const L2W=(T,lx,lz)=>{const p=T.g.position,r=T.g.rotation.y;return{x:p.x+lx*Math.cos(r)+lz*Math.sin(r),z:p.z-lx*Math.sin(r)+lz*Math.cos(r)}};
+ const OUT=[[[1.75,2.7,2.6],[-1.6,2.6,.5],[-.6,3.4,-1.9]],[[1.75,2.7,2.6],[-1.6,2.6,.5],[-.6,3.4,-1.9]],[[1.55,2.4,2.6],[-1.45,2.3,.5],[-.5,3.0,-1.9]]];
+ const A=[[-.5,-.9,.55,.35],[.55,.05,-1.0,1.25],[-.35,.35,2.5,-1.1]],D=[[-.45,-.6,.5,.35],[.5,0,-1.0,1.25],[-.3,.3,2.5,-1.1]],IN=[A,A,D];
+ TENTS.forEach((T,i)=>{const r=T.g.rotation.y;
+  T.inside=IN[i].map(([lx,lz,yw,roll])=>({...L2W(T,lx,lz),ry:r+yw,roll}));
+  T.out=OUT[i].map(([lx,lz,yw],k)=>{const w=L2W(T,lx,lz);if(k===0)campChair(w.x,w.z,r+yw,['#3d6b8a','#8a5a3d','#6b3d8a'][i],false);return{...w,ry:r+yw,chair:k===0,roll:k===2?.9:0}})})}
 campChair(26.2,20.7,Math.PI*.62,'#2f5a46');campChair(29.0,20.9,-Math.PI*.62,'#c96f4a');campChair(27.6,21.75,Math.PI,'#e7a63c');
 const PIC={x:22.8,z:20.8};B(1.8,.06,.8,wood,PIC.x,.72,PIC.z,{r:.02});[-1,1].forEach(e=>{B(1.8,.05,.3,wood,PIC.x,.42,PIC.z+e*.62,{r:.02});B(.06,.72,.06,wood2,PIC.x+e*.8,0,PIC.z);[-1,1].forEach(k=>B(.05,.42,.05,wood2,PIC.x+k*.8,0,PIC.z+e*.62))});
 cyl(.1,.12,.3,M('#2a2a2a',{m:.6}),22.4,.78,20.8,8);add(new THREE.SphereGeometry(.09,10,8),glow('#fff3d6','#ffd27a',1.2,1.75),22.4,.95,20.8,{cast:false});
