@@ -212,13 +212,22 @@ function fishTick(dt){for(const s of SP){if(!s.rod)continue;const b=list().find(
 const ZZ=N.TENTS.map(()=>{const e=document.createElement('div');e.className='zzz';e.innerHTML='<i>z</i><i>z</i><i>Z</i>';e.style.display='none';ov.append(e);return e});
 const tentOf=b=>{let h=0;for(const c of b.id)h=(h*31+c.charCodeAt(0))>>>0;return h%N.TENTS.length};
 const tip=document.createElement('div');tip.className='bub';ov.append(tip);let tipUntil=0,tipAt=null;
-function peekTent(i){const t=N.TENTS[i];const z=list().filter(b=>b.hidden&&tentOf(b)===i);
- if(!z.length){tip.textContent=pick(['帳篷裡沒有人','空空的，只有睡袋','裡面只有一盞手電筒']);tip.className='bub on';tipUntil=now+2.6;tipAt=t;return}
- z.forEach((b,k)=>{const off=(k-(z.length-1)/2)*.75;b.x=t.x+Math.cos(t.ry)*off;b.z=t.z-Math.sin(t.ry)*off;b.ry=t.ry;b.y=.28;b.sleepUntil=now+7;say(b,pick(['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）']),7)})}
+let peek=null;
+function seeThrough(t,on){t.g.traverse(o=>{if(!o.isMesh)return;if(on){if(!o.userData.m0){o.userData.m0=o.material;o.material=o.material.clone();o.material.transparent=true;o.material.opacity=.16;o.material.depthWrite=false}}else if(o.userData.m0){o.material.dispose();o.material=o.userData.m0;delete o.userData.m0}})}
+function peekTent(i){if(peek)endPeek(true);const t=N.TENTS[i],c=t.g.position;const z=list().filter(b=>b.hidden&&tentOf(b)===i);
+ peek={i,t,until:now+9,k:0,back:false,from:{tg:controls.target.clone(),pos:cam.position.clone(),zoom:cam.zoom},to:new THREE.Vector3(c.x,.5,c.z)};
+ seeThrough(t,true);
+ if(!z.length){peek.until=now+3;tip.textContent=pick(['帳篷裡沒有人','空空的，只有睡袋','裡面只有一盞手電筒']);tip.className='bub on';tipUntil=now+3;tipAt={x:c.x,z:c.z};return}
+ z.forEach((b,k)=>{const off=(k-(z.length-1)/2)*.6;b.x=c.x+Math.cos(t.ry)*off;b.z=c.z-Math.sin(t.ry)*off;b.ry=t.ry;b.y=.14;b.sleepUntil=now+9;if(k<2)say(b,pick(['呼～嚕～ 💤','Zzz…','嗯…再五分鐘…','（夢到在寫程式）','（夢到被派了超大的需求）']),8)})}
+function endPeek(now_){if(!peek)return;if(now_){seeThrough(peek.t,false);list().forEach(b=>{if(b.hidden)b.sleepUntil=0});const f=peek.from;controls.target.copy(f.tg);cam.position.copy(f.pos);cam.zoom=f.zoom;cam.updateProjectionMatrix();peek=null;return}peek.back=true;peek.k=1}
+function peekTick(dt){if(!peek)return;const p=peek;if(!p.back&&now>p.until){p.back=true;list().forEach(b=>{if(b.hidden)b.sleepUntil=0})}
+ p.k=Math.max(0,Math.min(1,p.k+(p.back?-dt:dt)/.7));const e=p.k<.5?2*p.k*p.k:1-Math.pow(-2*p.k+2,2)/2;
+ const off=p.from.pos.clone().sub(p.from.tg);controls.target.lerpVectors(p.from.tg,p.to,e);cam.position.copy(controls.target).add(off);cam.zoom=p.from.zoom+(Math.max(3.2,p.from.zoom)-p.from.zoom)*e;cam.updateProjectionMatrix();
+ if(p.back&&p.k<=0){seeThrough(p.t,false);peek=null}}
 const ray=new THREE.Raycaster(),ptr=new THREE.Vector2();let downAt=null;
 renderer.domElement.addEventListener('pointerdown',e=>downAt=[e.clientX,e.clientY]);
 renderer.domElement.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
- const hit=ray.intersectObjects(N.TENTS.map(t=>t.g),true)[0];if(!hit)return;let o=hit.object;while(o&&!N.TENTS.some(t=>t.g===o))o=o.parent;const i=N.TENTS.findIndex(t=>t.g===o);if(i>=0)peekTent(i)});
+ const hit=ray.intersectObjects(N.TENTS.map(t=>t.g),true)[0];if(!hit){if(peek&&!peek.back){peek.back=true;list().forEach(b=>{if(b.hidden)b.sleepUntil=0})}return}let o=hit.object;while(o&&!N.TENTS.some(t=>t.g===o))o=o.parent;const i=N.TENTS.findIndex(t=>t.g===o);if(i>=0)peekTent(i)});
 renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);renderer.domElement.style.cursor=ray.intersectObjects(N.TENTS.map(t=>t.g),true).length?'pointer':''});
 function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
  for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
@@ -292,7 +301,7 @@ function overlay(){
 /* ---------- loop ---------- */
 applyPal();applyMood();setView('iso');
 let last=performance.now(),acc=0;
-renderer.setAnimationLoop(ts=>{const dt=Math.min(.05,(ts-last)/1000);last=ts;step(dt);animBots(ts/1000);N.tick(ts/1000);controls.update();if(pix){const sh=scene.background;noNormal.forEach(o=>o.visible=false);const blobs=[];scene.traverse(o=>{if(o.material===blobM&&o.visible){blobs.push(o);o.visible=false}});scene.overrideMaterial=nrmMat;renderer.setRenderTarget(nrmRT);renderer.render(scene,cam);renderer.setRenderTarget(null);scene.overrideMaterial=null;noNormal.forEach(o=>o.visible=true);blobs.forEach(o=>o.visible=true)}composer.render();overlay();});
+renderer.setAnimationLoop(ts=>{const dt=Math.min(.05,(ts-last)/1000);last=ts;step(dt);peekTick(dt);animBots(ts/1000);N.tick(ts/1000);controls.update();if(pix){const sh=scene.background;noNormal.forEach(o=>o.visible=false);const blobs=[];scene.traverse(o=>{if(o.material===blobM&&o.visible){blobs.push(o);o.visible=false}});scene.overrideMaterial=nrmMat;renderer.setRenderTarget(nrmRT);renderer.render(scene,cam);renderer.setRenderTarget(null);scene.overrideMaterial=null;noNormal.forEach(o=>o.visible=true);blobs.forEach(o=>o.visible=true)}composer.render();overlay();});
 return{setDone(n){N.setFire(n)},sync,setPix(v){pix=v==='on';resize();applyMood()},setMood(v){mood=v;applyMood()},setPal(v){pal=v;applyPal();applyMood()},setView,
  focus(id){const b=bots.get(id);if(!b)return;const off=cam.position.clone().sub(controls.target);controls.target.set(b.x,1,b.z);cam.position.copy(controls.target).add(off);cam.zoom=2.2;cam.updateProjectionMatrix();controls.update()}};
 }
