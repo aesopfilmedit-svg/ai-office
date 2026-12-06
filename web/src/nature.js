@@ -3,6 +3,7 @@
 // Exports buildNature(scene) -> helpers used by office.js (walk height, water, seats, mood).
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {mergeVertices} from 'three/addons/utils/BufferGeometryUtils.js';
 
 export function buildNature(scene){
 let seed=3;const R=()=>(seed=(seed*9301+49297)%233280)/233280;const rnd=(a,b)=>a+R()*(b-a);
@@ -14,20 +15,36 @@ const cyl=(a,b,h,m,x,y,z,seg=16,o={})=>add(new THREE.CylinderGeometry(a,b,h,seg)
 const jitter=(geo,amt)=>{geo=geo.index?geo.toNonIndexed():geo;const P=geo.attributes.position,map=new Map(),v=new THREE.Vector3();
  for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i);const k=v.x.toFixed(3)+','+v.y.toFixed(3)+','+v.z.toFixed(3);if(!map.has(k))map.set(k,[rnd(-amt,amt),rnd(-amt,amt),rnd(-amt,amt)]);const d=map.get(k);P.setXYZ(i,v.x+d[0],v.y+d[1],v.z+d[2])}
  geo.computeVertexNormals();return geo};
+// ---------- soft, rounded look: smooth noise, puffy canopies with light tops ----------
+const h3=(x,y,z)=>{const v=Math.sin(x*127.1+y*311.7+z*74.7)*43758.5453;return v-Math.floor(v)};
+function vnoise(x,y,z){const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),fx=x-ix,fy=y-iy,fz=z-iz,u=t=>t*t*(3-2*t);let v=0;
+ for(let a=0;a<2;a++)for(let b=0;b<2;b++)for(let c=0;c<2;c++)v+=(a?u(fx):1-u(fx))*(b?u(fy):1-u(fy))*(c?u(fz):1-u(fz))*h3(ix+a,iy+b,iz+c);return v}
+const smooth=g=>{g.deleteAttribute('normal');g.deleteAttribute('uv');return mergeVertices(g)};
+const VC=new THREE.MeshStandardMaterial({vertexColors:true,roughness:1,metalness:0});
+function blob(rad,lumps,so){const g=smooth(new THREE.IcosahedronGeometry(rad,4)),p=g.attributes.position,v=new THREE.Vector3(),n=new THREE.Vector3(),l=new THREE.Vector3();
+ for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i);n.copy(v).normalize();let d=0;for(const [lx,ly,lz,lr,la] of lumps){const dd=n.distanceTo(l.set(lx,ly,lz).normalize());d+=la*Math.exp(-dd*dd/(lr*lr))}
+  d+=(vnoise(n.x*3+so,n.y*3,n.z*3)-.5)*.12;v.multiplyScalar(1+d);if(v.y<0)v.y*=.7;p.setXYZ(i,v.x,v.y,v.z)}g.computeVertexNormals();return g}
+function shade(g,[base,hi,lo]){const p=g.attributes.position,nm=g.attributes.normal,c=[],B0=new THREE.Color(base),H=new THREE.Color(hi),L0=new THREE.Color(lo);g.computeBoundingBox();const bb=g.boundingBox;
+ for(let i=0;i<p.count;i++){const ny=nm.getY(i),y=(p.getY(i)-bb.min.y)/(bb.max.y-bb.min.y||1),t=THREE.MathUtils.clamp(ny*.6+y*.5,0,1);const k=B0.clone();if(t>.55)k.lerp(H,(t-.55)/.45*.85);else k.lerp(L0,(.55-t)/.55*.75);
+  if(vnoise(p.getX(i)*4,p.getY(i)*4,p.getZ(i)*4)>.72&&ny>.2)k.lerp(H,.35);c.push(k.r,k.g,k.b)}g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));return g}
+const LEAF=[['#6fcf4f','#b6ee6e','#3f9a3c'],['#78d15a','#c4f07a','#46a043'],['#ffaecb','#ffe0ec','#e27a9e']],PINE=['#3f9a5c','#7fd07a','#2a7448'];
 const EM=[],LT=[];// [material, dayIntensity, nightIntensity]
 const glow=(c,e,d,n)=>{const m=new THREE.MeshStandardMaterial({color:c,emissive:e,emissiveIntensity:d});EM.push([m,d,n]);return m};
 const plight=(c,d,n,dist,x,y,z)=>{const l=new THREE.PointLight(c,d,dist,1.6);l.position.set(x,y,z);scene.add(l);LT.push([l,d,n]);return l};
 
 // ---------- island ----------
-const grass=M('#7fae5a',{r:.95}),grass2=M('#6c9c4b',{r:.95}),soil=M('#8a6340',{r:1}),soil2=M('#6e4d31',{r:1}),rockM=M('#9a968c',{r:.9,f:true}),rock2=M('#7f7b72',{r:.9,f:true});
-const ground=B(37,.6,25,grass,18,-.6,12,{r:.25,nonav:1});B(36.6,2.6,24.6,soil,18,-3.1,12,{r:.3,nonav:1});B(35.6,1.6,23.6,soil2,18,-4.6,12,{r:.3,nonav:1});
+const grass=M('#86cc58',{r:1}),grass2=M('#6dbb48',{r:1}),soil=M('#c79563',{r:1}),soil2=M('#a8774c',{r:1}),rockM=M('#d6d3cc',{r:1}),rock2=M('#bdb8ae',{r:1});
+const ground=B(37,.6,25,grass,18,-.6,12,{r:.25,nonav:1});
+{const gg=new THREE.PlaneGeometry(36.4,24.4,120,80);gg.rotateX(-Math.PI/2);const gp=gg.attributes.position,gc2=[],G=['#86cc58','#9bd966','#73bd4c','#aee076'].map(c=>new THREE.Color(c));
+ for(let i=0;i<gp.count;i++){const x=gp.getX(i)+18,z=gp.getZ(i)+12,n=vnoise(x*.35,1,z*.35),n2=vnoise(x*1.7,2,z*1.7);const c=G[0].clone().lerp(G[1],n).lerp(G[2],Math.max(0,n2-.55)*1.6).lerp(G[3],Math.max(0,n-.7)*2);gc2.push(c.r,c.g,c.b)}
+ gg.setAttribute('color',new THREE.Float32BufferAttribute(gc2,3));const gm=add(gg,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}),18,.004,12,{cast:false,nonav:1});gm.renderOrder=-1}B(36.6,2.6,24.6,soil,18,-3.1,12,{r:.3,nonav:1});B(35.6,1.6,23.6,soil2,18,-4.6,12,{r:.3,nonav:1});
 // ---------- river ----------
 const riverPts=[[-1,10.2],[5,9.4],[10,10.6],[15,9.8],[20,10.4],[26,9.6],[31,10.5],[37,10]].map(([x,z])=>new THREE.Vector2(x,z));
 const pts=new THREE.SplineCurve(riverPts).getPoints(120);const halfW=1.55;
 const side=(hw)=>{const L=[],Rr=[];pts.forEach((p,i)=>{const q=pts[Math.min(i+1,pts.length-1)],p0=pts[Math.max(i-1,0)];const dx=q.x-p0.x,dz=q.y-p0.y,l=Math.hypot(dx,dz);const nx=-dz/l,nz=dx/l;L.push([p.x+nx*hw,p.y+nz*hw]);Rr.push([p.x-nx*hw,p.y-nz*hw])});return[L,Rr]};
 const shape=hw=>{const [L,Rr]=side(hw);const S=new THREE.Shape();S.moveTo(...L[0]);L.forEach(a=>S.lineTo(...a));Rr.reverse().forEach(a=>S.lineTo(...a));return S};
 const bed=add(new THREE.ShapeGeometry(shape(halfW+.35)),M('#7a6a48',{r:1,x:{side:THREE.DoubleSide}}),0,.012,0,{cast:false,nonav:1});bed.rotation.x=Math.PI/2;
-const waterM=M('#4fa6c4',{r:.06,m:.15,x:{side:THREE.DoubleSide,emissive:'#0d3a4a',emissiveIntensity:.25}});
+const waterM=M('#5cc3e6',{r:.06,m:.15,x:{side:THREE.DoubleSide,emissive:'#0d3a4a',emissiveIntensity:.25}});
 const water=add(new THREE.ShapeGeometry(shape(halfW)),waterM,0,.03,0,{cast:false,nonav:1});water.rotation.x=Math.PI/2;
 const ripM=new THREE.MeshBasicMaterial({color:'#dff5ff',transparent:true,opacity:.6});const ripples=[];
 for(let i=0;i<60;i++){const p=pts[Math.floor(R()*pts.length)];const m=add(new THREE.PlaneGeometry(rnd(.3,.7),.04),ripM,p.x+rnd(-.8,.8),.035,p.y+rnd(-.6,.6),{cast:false,nonav:1});m.rotation.x=-Math.PI/2;ripples.push(m)}
@@ -45,27 +62,24 @@ const BR={x0:15.6,x1:19.0,bz:10.1,half:2.25};const archY=z=>.2+Math.cos(Math.max
   for(let t=-1;t<=1.001;t+=.5){const z=BR.bz+t*BR.half;B(.11,.75,.11,wood2,x,archY(z)-.05,z,{r:.02});B(.15,.06,.15,wood,x,archY(z)+.7,z,{r:.02})}
   [.68,.38].forEach(h=>add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([-1,-.5,0,.5,1].map(t=>new THREE.Vector3(x,archY(BR.bz+t*BR.half)+h,BR.bz+t*BR.half))),24,h>.5?.045:.03,6),wood2,0,0,0))})}
 // ---------- rocks & boulders ----------
-const boulder=(x,z,sc)=>{const k=add(jitter(new THREE.DodecahedronGeometry(sc,1),sc*.12),R()<.5?rockM:rock2,x,sc*.35,z);k.scale.set(1,rnd(.55,.8),rnd(.8,1.1));k.rotation.y=R()*3;add(new THREE.DodecahedronGeometry(sc*.35,0),rock2,x+sc*.9,sc*.1,z+sc*.3)};
+const boulder=(x,z,sc)=>{const rg=smooth(new THREE.IcosahedronGeometry(sc,3)),rp=rg.attributes.position;for(let i=0;i<rp.count;i++){const q=1+(vnoise(rp.getX(i)*2/sc+x,rp.getY(i)*2/sc,rp.getZ(i)*2/sc)-.5)*.35;rp.setXYZ(i,rp.getX(i)*q,rp.getY(i)*q,rp.getZ(i)*q)}rg.computeVertexNormals();const k=add(rg,R()<.5?rockM:rock2,x,sc*.35,z);k.scale.set(1,rnd(.55,.8),rnd(.8,1.1));k.rotation.y=R()*3;add(new THREE.DodecahedronGeometry(sc*.35,0),rock2,x+sc*.9,sc*.1,z+sc*.3)};
 [[1.5,2],[2.4,1.4],[35,4],[34.2,22.5],[12.5,13.4],[24.5,13.8],[1.2,22.4],[16,22.8],[29,1.2]].forEach(([x,z])=>boulder(x,z,rnd(.45,.95)));
 // ---------- detailed trees ----------
-const pineM=[M('#2f6b3a',{f:true}),M('#3a7d44',{f:true}),M('#4b8f4c',{f:true})],leaf=[M('#4f8a3e',{f:true}),M('#5d9a46',{f:true}),M('#3f7535',{f:true}),M('#7aa84a',{f:true})],trunkM=M('#6b4a2e',{f:true}),birchM=M('#ece6da',{r:.7});
-function pine(x,z,sc=1){const t=add(jitter(new THREE.CylinderGeometry(.1*sc,.2*sc,2.0*sc,7),.02*sc),trunkM,x,1.0*sc,z);
- for(let k=0;k<3;k++){const r=add(new THREE.ConeGeometry(.12*sc,.5*sc,4),trunkM,x+Math.cos(k*2.1)*.18*sc,.08*sc,z+Math.sin(k*2.1)*.18*sc);r.rotation.z=Math.cos(k*2.1)*1.1;r.rotation.x=-Math.sin(k*2.1)*1.1}
- const n=5;for(let i=0;i<n;i++){const rad=(1.35-i*.22)*sc,h=(1.05-i*.07)*sc,c=add(jitter(new THREE.ConeGeometry(rad,h,9,2),.07*sc),pineM[Math.min(2,Math.floor(i/2))],x+rnd(-.05,.05)*sc,(1.9+i*.58)*sc,z+rnd(-.05,.05)*sc);c.rotation.y=R()*3;c.rotation.z=rnd(-.05,.05)}
- add(new THREE.ConeGeometry(.12*sc,.45*sc,6),pineM[2],x,(1.9+n*.58)*sc,z)}
-function leafy(x,z,sc=1,birch=false){const tm=birch?birchM:trunkM;add(jitter(new THREE.CylinderGeometry(.11*sc,.19*sc,1.8*sc,7),.02*sc),tm,x,.9*sc,z);
- if(birch)for(let k=0;k<6;k++)add(new THREE.BoxGeometry(.06*sc,.03*sc,.02),dark,x+Math.cos(k*2.4)*.15*sc,(.3+k*.25)*sc,z+Math.sin(k*2.4)*.15*sc,{cast:false}).rotation.y=-k*2.4;
- const br=[];for(let k=0;k<3;k++){const a=k*2.1+R(),b=add(new THREE.CylinderGeometry(.04*sc,.07*sc,.9*sc,6),tm,x+Math.cos(a)*.3*sc,1.95*sc,z+Math.sin(a)*.3*sc);b.rotation.z=Math.cos(a)*-.7;b.rotation.x=Math.sin(a)*.7;br.push([x+Math.cos(a)*.65*sc,z+Math.sin(a)*.65*sc])}
- const cl=[[x,z,2.85,.95],...br.map(([bx,bz])=>[bx,bz,2.35+R()*.4,.72])];for(let k=0;k<4;k++)cl.push([x+rnd(-.7,.7)*sc,z+rnd(-.7,.7)*sc,2.4+R()*.8,.55]);
- cl.forEach(([cx,cz,cy,r],k)=>{const m=add(jitter(new THREE.IcosahedronGeometry(r*sc,1),.08*sc),leaf[(k+Math.floor(x))%4],cx,cy*sc,cz);m.scale.y=.85;m.rotation.y=R()*3})}
+const pineM=[M('#3f9a5c'),M('#5fb47c'),M('#7fd07a')],leaf=[M('#6fcf4f'),M('#86d65e'),M('#5cbf45'),M('#9be070')],trunkM=M('#9a6a43'),birchM=M('#9a6a43');
+function trunk(x,z,sc,h){const tr=new THREE.CylinderGeometry(.3*sc,.5*sc,h*sc,16,6),tp=tr.attributes.position;for(let i=0;i<tp.count;i++){const y=tp.getY(i)/sc;tp.setX(i,tp.getX(i)+Math.sin(y*1.3+x)*.08*sc);if(y<-h/2+.25){tp.setX(i,tp.getX(i)*1.35);tp.setZ(i,tp.getZ(i)*1.35)}}tr.computeVertexNormals();return add(tr,trunkM,x,h*sc/2,z)}
+function pine(x,z,sc=1){sc*=1.25;add(new THREE.CylinderGeometry(.22*sc,.34*sc,1.2*sc,12),trunkM,x,.6*sc,z);
+ [[1.55,1.0],[1.25,1.85],[.95,2.6],[.6,3.25]].forEach(([rr,y],k)=>{const g=new THREE.SphereGeometry(rr,28,14),p=g.attributes.position;for(let i=0;i<p.count;i++){let py=p.getY(i);py=py>0?py*1.15:py*.3;const f=py>0?1-py/(rr*1.6):1,w=1+Math.sin(Math.atan2(p.getZ(i),p.getX(i))*7+k+x)*.04;p.setXYZ(i,p.getX(i)*w*f,py,p.getZ(i)*w*f)}g.computeVertexNormals();shade(g,PINE);const m=add(g,VC,x,y*sc,z);m.scale.setScalar(sc);m.position.y=y*sc})}
+function leafy(x,z,sc=1,birch=false){sc*=.8;trunk(x,z,sc,2.2);const lumps=[];for(let k=0;k<7;k++){const a=k/7*Math.PI*2+R();lumps.push([Math.cos(a),rnd(-.1,.6),Math.sin(a),.55,rnd(.1,.2)])}lumps.push([0,1,0,.6,.18]);
+ const c=add(shade(blob(1.7,lumps,x),birch?LEAF[2]:LEAF[Math.floor(x+z)%2]),VC,x,3.2*sc,z);c.scale.set(sc,sc*.82,sc);
+ if(!birch&&(Math.floor(x*7)%3===0)){const fm=M('#ff6b5a');for(let k=0;k<8;k++){const a=k*2.39+.3,h=rnd(-.4,.6),rr=1.75*Math.sqrt(1-h*h*.6);add(new THREE.SphereGeometry(.15*sc,12,8),fm,x+Math.cos(a)*rr*sc,(3.2+h*1.4)*sc,z+Math.sin(a)*rr*sc,{cast:false})}}}
 function tree(x,z,sc=1,t=0){if(t===0)pine(x,z,sc);else leafy(x,z,sc,t===2)}
 [[1,6,1.2,0],[2.6,7.6,1,2],[1.2,13,1.3,0],[3,14.8,1,1],[9,1,1.2,1],[16.4,1,1.1,0],[35,13,1.1,1],[35.2,17.5,1.2,0],[22,23.2,1,2],[2.4,22.6,1.1,0],[13.5,14.2,.9,1],[33,1.2,1,1]].forEach(([x,z,sc,t])=>tree(x,z,sc,t));
 // flowers, tufts, bushes (decor, not obstacles unless large)
-const fl=[M('#f2c14e'),M('#e8875b'),M('#f6f1e7'),M('#c77dd6')];
+const fl=[M('#ffd34a'),M('#ff8fb3'),M('#fffaf0'),M('#c69cff'),M('#7fc8ff')];
 const okDecor=(x,z)=>distRiver(x,z)>halfW+.5&&!(x>17.5&&x<34.8&&z<8.2)&&Math.hypot(x-7,z-17.6)>4.3&&Math.hypot(x-10.5,z-3.3)>4.4&&!(x>15&&x<20&&z>7.5&&z<12.8);
 for(let i=0;i<260;i++){const x=rnd(.6,35.4),z=rnd(.6,23.4);if(!okDecor(x,z))continue;add(new THREE.ConeGeometry(.06,rnd(.15,.3),4),R()<.5?grass2:grass,x,.1,z,{cast:false,nonav:1})}
-for(let i=0;i<110;i++){const x=rnd(.8,35),z=rnd(.8,23);if(!okDecor(x,z))continue;add(new THREE.SphereGeometry(.07,6,4),fl[i%4],x,.08,z,{cast:false,nonav:1})}
-for(let i=0;i<22;i++){const x=rnd(1,35),z=rnd(1,23);if(!okDecor(x,z)||(x>20&&x<34.5&&z>14.5&&z<22.5))continue;add(jitter(new THREE.IcosahedronGeometry(rnd(.35,.6),1),.05),leaf[i%4],x,.25,z)}
+for(let i=0;i<110;i++){const x=rnd(.8,35),z=rnd(.8,23);if(!okDecor(x,z))continue;{const f=fl[i%5];for(let p=0;p<5;p++){const a=p/5*Math.PI*2;const pe=add(new THREE.SphereGeometry(.07,8,6),f,x+Math.cos(a)*.07,.16,z+Math.sin(a)*.07,{cast:false,nonav:1});pe.scale.y=.55}add(new THREE.SphereGeometry(.045,8,6),fl[0],x,.18,z,{cast:false,nonav:1})}}
+for(let i=0;i<22;i++){const x=rnd(1,35),z=rnd(1,23);if(!okDecor(x,z)||(x>20&&x<34.5&&z>14.5&&z<22.5))continue;const sc=rnd(.5,.85);const b=add(shade(blob(.7,[[1,0,0,.6,.15],[-1,0,.3,.6,.15],[0,.3,1,.6,.12]],x),LEAF[i%2]),VC,x,.42*sc,z);b.scale.set(1.25*sc,.75*sc,sc);const ff=fl[(i+1)%5];for(let k=0;k<8;k++){const a=k*2.39,h=rnd(.1,.8);add(new THREE.SphereGeometry(.07,8,6),ff,x+Math.cos(a)*.8*(1-h*.4)*sc,(.42+h*.5)*sc,z+Math.sin(a)*.6*(1-h*.4)*sc,{cast:false,nonav:1})}}
 
 // ---------- work deck (north bank) ----------
 const DECK={x0:17.9,x1:34.5,z0:.7,z1:7.7,top:.08};

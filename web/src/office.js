@@ -5,6 +5,7 @@ import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
 import {UnrealBloomPass} from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
+import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
 export const TEAMS=['Claude','Gemini','GPT','Codex'],KINDS=['claude','gemini','gpt','codex'],TC=['#e8875b','#5b8def','#2fbf8f','#a07cff'];
@@ -21,7 +22,7 @@ const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.floor(Math.random()*a.leng
 const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
 renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.NeutralToneMapping;renderer.outputColorSpace=THREE.SRGBColorSpace;
 host.prepend(renderer.domElement);
 const scene=new THREE.Scene();
 const cam=new THREE.OrthographicCamera(-20,20,12,-12,0.1,300);
@@ -32,7 +33,13 @@ const controls=new OrbitControls(cam,renderer.domElement);
 controls.target.copy(target);controls.enableDamping=true;controls.minZoom=.8;controls.maxZoom=3.5;
 controls.maxPolarAngle=1.25;controls.minPolarAngle=0;controls.minAzimuthAngle=-.1;controls.maxAzimuthAngle=1.6;controls.screenSpacePanning=true;
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,cam));
+// soft contact shadows (desktop only) and a gentle miniature (tilt-shift) blur at the top and bottom edges
+const HQ=Math.min(innerWidth,innerHeight)>700;
+const gtao=new GTAOPass(scene,cam,512,512);gtao.updateGtaoMaterial({radius:.9,distanceExponent:1,thickness:1.5,scale:1.1,samples:12});gtao.blendIntensity=.6;gtao.enabled=HQ;composer.addPass(gtao);
 const bloom=new UnrealBloomPass(new THREE.Vector2(512,512),.5,.5,.9);composer.addPass(bloom);composer.addPass(new OutputPass());
+const tilt=new ShaderPass({uniforms:{tDiffuse:{value:null},res:{value:new THREE.Vector2(2,2)}},vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform sampler2D tDiffuse;uniform vec2 res;varying vec2 vUv;void main(){float d=smoothstep(.3,.6,abs(vUv.y-.5));vec4 c=vec4(0.);float t=0.;for(int i=-2;i<=2;i++)for(int j=-2;j<=2;j++){float w=3.-length(vec2(i,j));c+=texture2D(tDiffuse,vUv+vec2(float(i),float(j))*d*2.6/res)*w;t+=w;}vec2 q=vUv-.5;gl_FragColor=vec4((c/t).rgb*(1.-dot(q,q)*.35),1.);}'});
+tilt.enabled=HQ;composer.addPass(tilt);
 // pixel-art pass: crisp outlines on depth edges, light rims on normal creases, limited palette
 const nrmRT=new THREE.WebGLRenderTarget(2,2,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthTexture:new THREE.DepthTexture(2,2)});
 const nrmMat=new THREE.MeshNormalMaterial(),noNormal=[];
@@ -313,7 +320,7 @@ function animBots(t){
 
 /* ---------- moods ---------- */
 const MOODS={
-day:{bg:'#cfe6ee',f:0,sun:'#fff4e0',sunI:3.2,sunPos:[-18,30,-6],hemi:['#f4f7ff','#6f8a4f',1.25],lamp:.35,bulb:.6,led:.5,scr:1.2,bloom:.22,exp:1},
+day:{bg:'#bfe6f5',f:0,sun:'#fff4e0',sunI:3.2,sunPos:[-18,30,-6],hemi:['#f4f7ff','#6f8a4f',1.25],lamp:.35,bulb:.6,led:.5,scr:1.2,bloom:.22,exp:1},
 dusk:{bg:'#f2b98c',f:.6,sun:'#ffb27a',sunI:2.2,sunPos:[-22,14,-10],hemi:['#ffd2b0','#4a3a2a',.9],lamp:.9,bulb:1.2,led:1,scr:1.4,bloom:.28,exp:1},
 night:{bg:'#141a33',f:1,sun:'#8ea0ff',sunI:.6,sunPos:[-18,30,-6],hemi:['#5c6aa8','#1b2030',.85],lamp:1,bulb:1.1,led:1,scr:1,bloom:.28,exp:1}};
 const timeMood=()=>{const h=new Date().getHours();return h>=6&&h<16?'day':h>=16&&h<19?'dusk':'night'};let mood=timeMood(),pal='nordic';
@@ -327,7 +334,7 @@ function applyMood(){const m=MOODS[mood];document.documentElement.style.setPrope
 
 /* ---------- views / overlay ---------- */
 let view='iso',pix=false;
-function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;const pr=pix?.5:Math.min(2,devicePixelRatio||1);renderer.setPixelRatio(pr);composer.setPixelRatio(pr);renderer.setSize(w,h);composer.setSize(w,h);renderer.domElement.style.imageRendering=pix?'pixelated':'auto';{const bw=Math.max(2,Math.round(w*pr)),bh=Math.max(2,Math.round(h*pr));nrmRT.setSize(bw,bh);pixelPass.uniforms.res.value.set(bw,bh);pixelPass.uniforms.on.value=pix?1:0;pixelPass.enabled=pix;pixelPass.uniforms.span.value=cam.far-cam.near}const a=w/h;let hh=view==='top'?15.8:15.5,hw=hh*a;const need=view==='top'?21:24.5;if(hw<need){hw=need;hh=hw/a}
+function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;const pr=pix?.5:Math.min(2,devicePixelRatio||1);renderer.setPixelRatio(pr);composer.setPixelRatio(pr);renderer.setSize(w,h);composer.setSize(w,h);renderer.domElement.style.imageRendering=pix?'pixelated':'auto';{const bw=Math.max(2,Math.round(w*pr)),bh=Math.max(2,Math.round(h*pr));nrmRT.setSize(bw,bh);pixelPass.uniforms.res.value.set(bw,bh);pixelPass.uniforms.on.value=pix?1:0;pixelPass.enabled=pix;tilt.uniforms.res.value.set(bw,bh);tilt.enabled=HQ&&!pix;gtao.enabled=HQ&&!pix;pixelPass.uniforms.span.value=cam.far-cam.near}const a=w/h;let hh=view==='top'?15.8:15.5,hw=hh*a;const need=view==='top'?21:24.5;if(hw<need){hw=need;hh=hw/a}
  cam.left=-hw;cam.right=hw;cam.top=hh;cam.bottom=-hh;cam.updateProjectionMatrix()}
 const ro=new ResizeObserver(resize);ro.observe(host);
 function setView(v){view=v;cam.zoom=1;controls.target.copy(target);cam.position.copy(target).add(v==='top'?new THREE.Vector3(0,60,.01):ISO);cam.lookAt(target);resize();controls.update()}
