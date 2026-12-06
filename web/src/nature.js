@@ -153,9 +153,9 @@ plight('#ff9a4a',4,14,8,CAMP.x,.9,CAMP.z);
 // spots outside each tent for overflow sleepers (tent holds 3): a camp chair, then the grass
 {const L2W=(T,lx,lz)=>{const p=T.g.position,r=T.g.rotation.y;return{x:p.x+lx*Math.cos(r)+lz*Math.sin(r),z:p.z-lx*Math.sin(r)+lz*Math.cos(r)}};
  const OUT=[[[1.75,2.7,2.6],[-1.6,2.6,.5],[-.6,3.4,-1.9]],[[1.75,2.7,2.6],[-1.6,2.6,.5],[-.6,3.4,-1.9]],[[1.55,2.4,2.6],[-1.45,2.3,.5],[-.5,3.0,-1.9]]];
- const A=[[-.5,-.9,.55,.35],[.55,.05,-1.0,1.25],[-.35,.35,2.5,-1.1]],D=[[-.45,-.6,.5,.35],[.5,0,-1.0,1.25],[-.3,.3,2.5,-1.1]],IN=[A,A,D];
+ const A=[[-.55,.65,.05,.15],[0,.7,-.04,-.1],[.55,.62,.03,.2]],D=A.map(([x,z,y,r])=>[x*.62,z*.75,y,r]),IN=[A,A,D];
  TENTS.forEach((T,i)=>{const r=T.g.rotation.y;
-  T.inside=IN[i].map(([lx,lz,yw,roll])=>({...L2W(T,lx,lz),ry:r+yw,roll}));
+  T.inside=IN[i].map(([lx,lz,yw,roll])=>({...L2W(T,lx,lz),ry:r+yw,roll,sc:IN[i]===D?.78:1}));
   T.out=OUT[i].map(([lx,lz,yw],k)=>{const w=L2W(T,lx,lz);if(k===0)campChair(w.x,w.z,r+yw,['#3d6b8a','#8a5a3d','#6b3d8a'][i],false);return{...w,ry:r+yw,chair:k===0,roll:k===2?.9:0}})})}
 campChair(26.2,20.7,Math.PI*.62,'#2f5a46');campChair(29.0,20.9,-Math.PI*.62,'#c96f4a');campChair(27.6,21.75,Math.PI,'#e7a63c');
 const PIC={x:22.8,z:20.8};B(1.8,.06,.8,wood,PIC.x,.72,PIC.z,{r:.02});[-1,1].forEach(e=>{B(1.8,.05,.3,wood,PIC.x,.42,PIC.z+e*.62,{r:.02});B(.06,.72,.06,wood2,PIC.x+e*.8,0,PIC.z);[-1,1].forEach(k=>B(.05,.42,.05,wood2,PIC.x+k*.8,0,PIC.z+e*.62))});

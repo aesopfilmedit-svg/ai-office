@@ -195,7 +195,7 @@ function helpSpot(b,T,rank){
  const x=S.x-O[0]*c-O[1]*sn,z=S.z+O[0]*sn-O[1]*c;return{x,z,ry:S.ry,app:{x,z}}}
 const bedPos=bd=>{const T=N.TENTS[bd.i];return bd.out?T.out[Math.min(bd.k,2)]:T.inside[bd.k]};
 const bedGo=bd=>{const p=bedPos(bd);if(bd.out){const a=p.chair?{x:p.x+Math.sin(p.ry)*.75,z:p.z+Math.cos(p.ry)*.75}:{x:p.x,z:p.z};return{x:p.x,z:p.z,ry:p.ry,app:a}}const T=N.TENTS[bd.i];return{x:T.x,z:T.z,ry:T.ry,app:{x:T.x,z:T.z}}};
-function tuck(b){const bd=b.d.bed;b.out=!!bd?.out;if(!bd)return;const p=bedPos(bd);b.x=p.x+(bd.out&&bd.k>2?(bd.k-2)*.5:0);b.z=p.z;b.ry=p.ry;b.y=p.chair?.12:.14;b.roll=p.roll||0;b.chair=!!p.chair}
+function tuck(b){const bd=b.d.bed;b.out=!!bd?.out;if(!bd)return;const p=bedPos(bd);b.x=p.x+(bd.out&&bd.k>2?(bd.k-2)*.5:0);b.z=p.z;b.ry=p.ry;b.y=p.chair?.12:.14;b.roll=p.roll||0;b.chair=!!p.chair;b.sc=p.sc||1}
 // sleepers: first to fall asleep gets a spot inside (3 per tent), the rest sleep outside it
 function beds(data){const cnt=N.TENTS.map(()=>0);
  data.filter(d=>{d.bed=null;const busy=d.person?!!d.target:(d.state==='working'||d.state==='queued');return d.sleepy&&!busy&&d.state!=='offline'})
@@ -290,7 +290,7 @@ function animBots(t){
  for(const b of list()){const vis=!b.hidden||b.sleepUntil>now;b.g.visible=b.sh.visible=vis;if(b.hidden&&b.out){b.g.visible=b.sh.visible=true}if(b.hidden){if(b.g.visible){b.g.position.set(b.x,b.y,b.z);b.g.rotation.order='YXZ';const br=Math.sin(t*1.6+b.x)*.03;
    if(b.chair){b.g.rotation.set(-.42+br,b.ry,.22);b.head.rotation.set(.35,0,.3);b.feet.forEach(f=>f.visible=false)}
    else{b.g.rotation.set(-Math.PI/2+.12+br,b.ry,b.roll||0);b.head.rotation.set(0,0,.25);b.arms[0].rotation.x=-2.6;b.arms[1].rotation.x=.4;b.feet.forEach(f=>f.visible=true)}
-   b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;b.g.rotation.z=0;
+   b.g.scale.setScalar(b.sc||1);b.eyes.forEach(e=>e.scale.y=.1);b.sh.position.set(b.x,.012,b.z)}continue}b.g.rotation.x=0;b.g.rotation.z=0;b.g.scale.setScalar(1);
  const walk=b.path.length>0,g=b.g;let y=b.y;const typing=b.mode==='seat'&&b.d.state==='working';
  if(walk)y=N.groundY(b.x,b.z);if(b.float){if(walk){const ph=(t*3.2+b.seat.x)%1,hop=Math.sin(ph*Math.PI);y+=hop*.32;const sq=ph<.12?1-(.12-ph)*2.2:ph>.88?1-(ph-.88)*2.2:1+hop*.12;g.scale.set(1/Math.sqrt(sq),sq,1/Math.sqrt(sq))}else{const w=Math.sin(t*2.4+b.seat.x);y+=.04+w*.02;g.scale.set(1-w*.03,1+w*.04,1-w*.03)}}else if(walk)y+=Math.abs(Math.sin(t*10+b.id.length))*.06;if(b.tail)b.tail.rotation.y=Math.sin(t*(walk?6:1.8)+b.seat.x)*.5;g.position.set(b.x,y,b.z);
  let ry=b.ry;if(convo&&(convo.a===b||convo.b===b)){const o=convo.a===b?convo.b:convo.a;let d=Math.atan2(o.x-b.x,o.z-b.z)-b.ry;d=Math.atan2(Math.sin(d),Math.cos(d));ry=b.ry+d*.4}g.rotation.y=ry;
@@ -344,7 +344,7 @@ function overlay(){
  {const sl=list().filter(b=>b.hidden&&b.d.bed);N.TENTS.forEach((t,i)=>{const mine=sl.filter(b=>b.d.bed.i===i).sort((a,c)=>(a.d.sleepAt||0)-(c.d.sleepAt||0));const ins=mine.filter(b=>!b.d.bed.out);
   const on=ins.some(b=>!(b.sleepUntil>now));ZZ[i].style.display=on?'':'none';if(on){const [x,y]=proj(t.g.position.x,1.9,t.g.position.z);ZZ[i].style.transform=`translate(${x}px,${y}px) translate(-50%,-100%)`}
   const lb=TL[i];lb.style.display=mine.length?'':'none';if(mine.length){const h=mine.map(b=>`<div><b>${esc(b.d.person?(b.d.ownerName||''):shortName(b.d))}</b> ${mins(Date.now()-(b.d.sleepAt||Date.now()))}${b.d.bed.out?' <i>外面</i>':''}</div>`).join('');if(lb._h!==h){lb.innerHTML=`<p>💤 ${ins.length}/3</p>`+h;lb._h=h}
-   const pk=peek&&peek.i===i;lb.classList.toggle('pk',!!pk);if(pk)lb.style.transform='';else if(peek)lb.style.display='none';else{const c=t.g.position,[x,y]=proj(c.x,2.3,c.z);lb.style.transform=`translate(${x}px,${y-26}px) translate(-50%,-100%)`}}})}
+   const pk=!!(peek&&peek.i===i&&!peek.back);if(!pk){lb.style.display='none';lb._on=false}else if(!lb._on){lb._on=true;lb.classList.remove('pk');void lb.offsetWidth;lb.classList.add('pk')}}})}
  for(const b of list()){const hv=b.hidden&&!b.g.visible;b.nm.style.visibility=b.lo.style.visibility=hv?'hidden':'';
   if(b.hidden&&b.g.visible){// asleep and visible: name at the feet, words away from the face
    const [fx,fy]=proj(b.x+Math.sin(b.ry)*.2,.05,b.z+Math.cos(b.ry)*.2);b.nm.style.opacity=1;b.nm.style.transform=`translate(${fx}px,${fy}px) translate(-50%,0)`;

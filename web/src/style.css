@@ -248,5 +248,8 @@ dialog.light h3{margin:0 30px 12px 0}
 
 .tentlb{position:absolute;left:0;top:0;pointer-events:none;background:rgba(20,24,40,.78);color:#fff;font-size:11px;line-height:1.45;padding:5px 8px;border-radius:8px;white-space:nowrap}
 .tentlb p{margin:0 0 2px;font-weight:800;opacity:.85}.tentlb b{font-weight:700}.tentlb i{font-style:normal;color:#ffd27a}
-.tentlb.pk{left:16px;top:auto;bottom:110px;font-size:13px}
+.tentlb{left:16px!important;top:auto!important;bottom:110px;font-size:13px;background:rgba(20,24,40,.5);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.tentlb.pk{animation:tlIn .7s ease-out both}
+.tentlb.pk div{animation:tlIn .6s ease-out both}.tentlb.pk div:nth-child(2){animation-delay:.15s}.tentlb.pk div:nth-child(3){animation-delay:.25s}.tentlb.pk div:nth-child(4){animation-delay:.35s}.tentlb.pk div:nth-child(5){animation-delay:.45s}.tentlb.pk div:nth-child(6){animation-delay:.55s}
+@keyframes tlIn{from{clip-path:inset(0 100% 0 0);opacity:.3}to{clip-path:inset(0 0 0 0);opacity:1}}
 .bub.slp{white-space:nowrap;max-width:none;font-size:12px}
