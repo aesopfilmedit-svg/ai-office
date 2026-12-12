@@ -91,7 +91,8 @@ export async function claudeUsage(token) {
       headers: { authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'content-type': 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return null;
+    if (res.status === 429) { const ra = +res.headers.get('retry-after') || 1800; console.log(`[quota] Claude 額度查詢太頻繁，${Math.round(ra / 60)} 分鐘後再查`); return { retryAfter: ra }; }
+    if (!res.ok) { console.log(`[quota] Claude 額度查詢失敗 ${res.status}`); return null; }
     const j = await res.json();
     const q = {};
     for (const k of ['five_hour', 'seven_day']) if (j?.[k]) q[k] = { used: j[k].utilization ?? null, resets_at: j[k].resets_at ? Math.round(Date.parse(j[k].resets_at) / 1000) : null };

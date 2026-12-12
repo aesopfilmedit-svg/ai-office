@@ -92,7 +92,8 @@ function quotaHtml(a) {
     const left = w.used != null ? Math.max(0, Math.round(100 - w.used)) : null;
     return `<div class="qr"><span>${label}</span><div class="q"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 100}%"></i></div><small><b>${left != null ? '剩 ' + left + '%' : '—'}</b> ${w.reset ? '已重置' : resetText(w.resets_at)}</small></div>`;
   }).join('');
-  return `<div class="qa">${rows}</div>`;
+  const at = a.quota?.at ? Date.parse(a.quota.at) : 0, old = at && Date.now() - at > 3 * 3600e3;
+  return `<div class="qa${old ? ' stale' : ''}">${rows}${old ? `<small class="qs">⚠ 額度資料停在 ${new Date(at).getMonth() + 1}/${new Date(at).getDate()} ${hm(a.quota.at)}，可能不準</small>` : ''}</div>`;
 }
 const online = (a) => a.runner_ready && a.last_seen && Date.now() - new Date(a.last_seen).getTime() < 90_000;
 function usedToday(agentId) {
@@ -157,15 +158,18 @@ function render() {
     <div class="mt">${esc(line)}</div>${quotaHtml(v.a)}
     <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
   }).join('');
-  // 所有已連結的人的額度（自己的在上面，這裡列同事的）
-  const linked = views.filter((v) => !v.mine && (v.a.runner_ready || v.a.quota) && !v.company)
-    .sort((x, y) => x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
-  const own = views.filter((v) => !v.mine && v.company && (v.a.runner_ready || v.a.quota));
+  // 所有成員的額度：有連結的列出每個 AI；還沒連結的也列出來，寫「還沒連結」
   const qc = (a, k) => { const w = qw(a, k); const left = w?.used != null ? Math.max(0, Math.round(100 - w.used)) : null;
     return `<span class="oq"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 0}%"></i></span><em>${left != null ? left + '%' : '—'}</em>`; };
-  $('others').innerHTML = [...own, ...linked].map((v) => `<div class="or" style="--c:${TC[v.team]}"><span class="dot"></span><b>${esc(v.company ? '公司' : v.ownerName)}・${TEAMS[v.team]}</b>`
-    + `<small>5h</small>${qc(v.a, 'five_hour')}<small>週</small>${qc(v.a, 'seven_day')}</div>`).join('');
-  $('othSec').hidden = !own.length && !linked.length;
+  const people = [...S.profiles.values()].sort((x, y) => (y.id === me.id) - (x.id === me.id) || (x.display_name || '').localeCompare(y.display_name || ''));
+  $('others').innerHTML = people.map((p) => {
+    const nm = esc((p.id === me.id ? '你' : p.display_name || '同事'));
+    const vs = views.filter((v) => v.ownerId === p.id && (v.a.runner_ready || v.a.quota)).sort((x, y) => x.team - y.team);
+    if (!vs.length) return `<div class="or none"><span class="dot"></span><b>${nm}</b><span class="nl">還沒連結 AI</span></div>`;
+    return vs.map((v) => `<div class="or" style="--c:${TC[v.team]}"><span class="dot"></span><b>${nm}・${TEAMS[v.team]}</b>`
+      + `<small>5h</small>${qc(v.a, 'five_hour')}<small>週</small>${qc(v.a, 'seven_day')}</div>`).join('');
+  }).join('');
+  $('othSec').hidden = !people.length;
   $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && !OFF[v.a.kind]);
   // 今日完成
   const t0 = today0().getTime();

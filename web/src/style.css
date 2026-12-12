@@ -306,3 +306,5 @@ dialog.conv .wh h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .or small{color:var(--mute,#888);font-size:11px;white-space:nowrap}.or em{font-style:normal;font-size:11px;text-align:right}
 .oq{height:5px;border-radius:3px;background:color-mix(in srgb,var(--c) 18%,transparent);overflow:hidden}.oq i{display:block;height:100%;background:var(--c)}.oq i.low{background:#e5534b}
 .lkwho{margin:0 0 6px;padding:7px 10px;border-radius:8px;background:#fff3d6;color:#7a4b00;font-size:13px}.lkwho b{color:#c0392b}
+.or.none{--c:#bbb;grid-template-columns:auto minmax(0,1fr) auto}.or .nl{font-size:11px;color:#999}
+.qa.stale .q i{opacity:.35}.qs{display:block;margin-top:3px;font-size:11px;color:#c77d00}

@@ -89,7 +89,7 @@ async function saveQuota(agentId, q) {
   if (!q) return;
   const slot = ready.get(agentId); const old = slot?.agent.quota || {};
   const merged = { ...old, ...q, at: new Date().toISOString() };
-  if (JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...merged, at: 0 })) return;
+  if (JSON.stringify({ ...old, at: 0 }) === JSON.stringify({ ...merged, at: 0 }) && Date.now() - Date.parse(old.at || 0) < 30 * 60_000) return; // 沒變也每 30 分鐘記一次時間，網頁才知道資料是新的
   const { error } = await sb.from('agents').update({ quota: merged }).eq('id', agentId);
   if (error) { if (!quotaColWarned) { quotaColWarned = true; log('記錄額度失敗（資料庫可能還沒加 quota 欄位）：', error.message); } return; }
   if (slot) slot.agent.quota = merged;
@@ -97,14 +97,16 @@ async function saveQuota(agentId, q) {
 function checkCodexQuota() {
   for (const [id, slot] of ready) if (slot.kind === 'codex') saveQuota(id, codexQuota(slot.env?.CODEX_HOME));
 }
-let lastClaudeCheck = 0;
+// Anthropic 的額度查詢有頻率限制：每個帳號最多 10 分鐘查一次，被擋（429）就照它說的時間再等
+const claudeNext = new Map(); // agent_id -> 下次可以查的時間
 async function checkClaudeQuota() {
-  if (Date.now() - lastClaudeCheck < 60_000) return;
-  lastClaudeCheck = Date.now();
   for (const [id, slot] of ready) {
-    if (slot.kind !== 'claude') continue;
+    if (slot.kind !== 'claude' || Date.now() < (claudeNext.get(id) || 0)) continue;
+    claudeNext.set(id, Date.now() + 10 * 60_000);
     const token = slot.env?.CLAUDE_CODE_OAUTH_TOKEN || (slot.agent.owner === user.id ? hostClaudeToken() : null);
-    saveQuota(id, await claudeUsage(token));
+    const q = await claudeUsage(token);
+    if (q?.retryAfter) { claudeNext.set(id, Date.now() + Math.max(10 * 60, q.retryAfter) * 1000); continue; }
+    saveQuota(id, q);
   }
 }
 
