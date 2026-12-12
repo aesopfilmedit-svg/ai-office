@@ -299,3 +299,10 @@ dialog.conv .wh h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .cq,.ca{max-width:94%}
  .cbar button{padding:4px 8px}
 }
+
+#others{display:flex;flex-direction:column;gap:5px}
+.or{display:grid;grid-template-columns:auto minmax(0,1fr) auto 44px 28px auto 44px 28px;align-items:center;gap:5px;font-size:12px;background:var(--soft);border-radius:8px;padding:5px 8px}
+.or .dot{width:7px;height:7px;border-radius:50%;background:var(--c)}.or b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.or small{color:var(--mute,#888);font-size:11px;white-space:nowrap}.or em{font-style:normal;font-size:11px;text-align:right}
+.oq{height:5px;border-radius:3px;background:color-mix(in srgb,var(--c) 18%,transparent);overflow:hidden}.oq i{display:block;height:100%;background:var(--c)}.oq i.low{background:#e5534b}
+.lkwho{margin:0 0 6px;padding:7px 10px;border-radius:8px;background:#fff3d6;color:#7a4b00;font-size:13px}.lkwho b{color:#c0392b}

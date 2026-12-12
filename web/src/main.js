@@ -157,6 +157,15 @@ function render() {
     <div class="mt">${esc(line)}</div>${quotaHtml(v.a)}
     <div class="qm"><span class="lim">今日 ${used} /<input type="number" min="0" max="500" value="${lim}" data-lim="${v.id}" aria-label="${TEAMS[v.team]} 每日上限"> 件</span><button data-new="${v.id}">派工</button></div></div>`;
   }).join('');
+  // 所有已連結的人的額度（自己的在上面，這裡列同事的）
+  const linked = views.filter((v) => !v.mine && (v.a.runner_ready || v.a.quota) && !v.company)
+    .sort((x, y) => x.ownerName.localeCompare(y.ownerName) || x.team - y.team);
+  const own = views.filter((v) => !v.mine && v.company && (v.a.runner_ready || v.a.quota));
+  const qc = (a, k) => { const w = qw(a, k); const left = w?.used != null ? Math.max(0, Math.round(100 - w.used)) : null;
+    return `<span class="oq"><i class="${left != null && left < 20 ? 'low' : ''}" style="width:${left ?? 0}%"></i></span><em>${left != null ? left + '%' : '—'}</em>`; };
+  $('others').innerHTML = [...own, ...linked].map((v) => `<div class="or" style="--c:${TC[v.team]}"><span class="dot"></span><b>${esc(v.company ? '公司' : v.ownerName)}・${TEAMS[v.team]}</b>`
+    + `<small>5h</small>${qc(v.a, 'five_hour')}<small>週</small>${qc(v.a, 'seven_day')}</div>`).join('');
+  $('othSec').hidden = !own.length && !linked.length;
   $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && !OFF[v.a.kind]);
   // 今日完成
   const t0 = today0().getTime();
@@ -740,7 +749,7 @@ async function lkPoll() {
   const { data } = await sb.from('link_requests').select('*').eq('id', lkReq).maybeSingle();
   if (data) lkShow(data);
 }
-$('bLink').onclick = () => { $('lkErr').textContent = ''; if (!lkReq) $('lkFlow').hidden = true; lkRender(); $('dLink').showModal(); };
+$('bLink').onclick = () => { $('lkWho').innerHTML = `目前登入的是 <b>${esc(S.profiles.get(me.id)?.display_name || '你')}</b>，連結的會是這個人的 AI。不是的話請先登出，換帳號再按。`; $('lkErr').textContent = ''; if (!lkReq) $('lkFlow').hidden = true; lkRender(); $('dLink').showModal(); };
 $('lkList').addEventListener('click', async (e) => {
   const k = e.target.dataset?.lk, action = e.target.dataset?.act; if (!k) return;
   if (action === 'unlink' && !confirm(`確定要解除 ${TEAMS[KINDS.indexOf(k)]} 的連結？`)) return;
