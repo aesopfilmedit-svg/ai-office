@@ -18,33 +18,44 @@ cfg.agents.gpt = { enabled: cfg.agents.codex?.enabled !== false, ...(cfg.agents.
 if (!cfg.agents.gpt.command && cfg.agents.codex?.command) cfg.agents.gpt.command = cfg.agents.codex.command;
 
 // 被登出時（例如在別處改了密碼）：寫 log，並在這台 Mac 跳出重新登入的視窗（同一次登出只跳一次）
+const netErr = (e) => e && /fetch|network|timeout|ENOTFOUND|ECONN|EAI_AGAIN/i.test(e.message || '');
 // 自動登入：執行程式自己的登入密碼存在這台 Mac 的鑰匙圈（只有這個使用者讀得到），被登出就自己登回去，不用人輸入。
 const KC = 'ai-office-runner', EMAIL_FILE = path.join(os.homedir(), '.ai-office', 'runner-email');
-const kcGet = (email) => { try { return execFileSync('security', ['find-generic-password', '-s', KC, '-a', email, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; } };
-const kcSet = (email, pw) => execFileSync('security', ['add-generic-password', '-U', '-s', KC, '-a', email, '-w', pw], { stdio: 'ignore' });
+const kcGet = (email) => { try { return execFileSync('/usr/bin/security', ['find-generic-password', '-s', KC, '-a', email, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; } };
+// 密碼從 stdin 傳給 security，不放在命令列（ps 看不到）
+const kcSet = (email, pw) => execFileSync('/usr/bin/security', ['-i'], { input: `add-generic-password -U -s ${KC} -a "${email.replace(/"/g, '')}" -w "${pw}"\n`, stdio: ['pipe', 'ignore', 'ignore'] });
+const kcDel = (email) => { try { execFileSync('/usr/bin/security', ['delete-generic-password', '-s', KC, '-a', email], { stdio: 'ignore' }); } catch {} };
+// 回傳 'ok'、'net'（網路問題，等一下再試）或 'no'（沒有存密碼或密碼已失效）
 async function autoLogin() {
-  if (process.platform !== 'darwin') return false;
+  if (process.platform !== 'darwin') return 'no';
   let email = null; try { email = fs.readFileSync(EMAIL_FILE, 'utf8').trim(); } catch {}
-  const pw = email && kcGet(email); if (!pw) return false;
+  const pw = email && kcGet(email); if (!pw) return 'no';
   const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
-  if (error || !data?.user) { log('自動登入失敗：', error?.message || ''); return false; }
-  log('🔑 已自動重新登入'); return true;
+  if (data?.user) { log('🔑 已自動重新登入'); return 'ok'; }
+  if (netErr(error)) return 'net';
+  log('自動登入失敗：', error?.message || '');
+  if (/invalid login credentials/i.test(error?.message || '')) kcDel(email); // 密碼在別處被改過：舊的刪掉，改跳視窗
+  return 'no';
 }
-// 第一次：產生一組只有這台 Mac 知道的長密碼，設成這個帳號的執行程式密碼並存進鑰匙圈（人不需要記）
+// 第一次：產生一組只有這台 Mac 知道的長密碼，先存進鑰匙圈、再設成這個帳號的執行程式密碼（人不需要記）
 async function ensureAutoLogin(u) {
   if (process.platform !== 'darwin' || !u?.email) return;
-  try { fs.writeFileSync(EMAIL_FILE, u.email, { mode: 0o600 }); } catch {}
+  try { fs.mkdirSync(path.dirname(EMAIL_FILE), { recursive: true, mode: 0o700 }); fs.writeFileSync(EMAIL_FILE, u.email, { mode: 0o600 }); } catch {}
   if (kcGet(u.email)) return;
   const pw = crypto.randomBytes(24).toString('base64url');
+  try { kcSet(u.email, pw); } catch (e) { log('存進鑰匙圈失敗，不設定自動登入：', e.message); return; }
+  if (kcGet(u.email) !== pw) { kcDel(u.email); log('鑰匙圈讀回來不對，不設定自動登入'); return; }
   const { error } = await sb.auth.updateUser({ password: pw });
-  if (error) { log('設定自動登入失敗：', error.message); return; }
-  try { kcSet(u.email, pw); log('🔑 已設定自動登入，以後被登出會自己登回去'); } catch (e) { log('存進鑰匙圈失敗：', e.message); }
+  if (error) { kcDel(u.email); log('設定自動登入失敗：', error.message); return; }
+  log('🔑 已設定自動登入，以後被登出會自己登回去');
 }
 let reloginShown = false, relogging = false;
 async function askRelogin(why) {
   if (reloginShown || relogging) return; relogging = true;
-  const ok = await autoLogin(); relogging = false;
-  if (ok) return;
+  let r = await autoLogin();
+  for (let i = 0; r === 'net' && i < 20; i++) { await new Promise((x) => setTimeout(x, 30_000)); r = await autoLogin(); } // 網路問題：等一下再試，不跳視窗
+  relogging = false;
+  if (r === 'ok' || r === 'net') return;
   reloginShown = true;
   log(`⚠️ 執行程式被登出（${why}），派工和額度會停住，請重新登入。`);
   if (process.platform !== 'darwin') return;
@@ -54,7 +65,6 @@ async function askRelogin(why) {
     else if (fs.existsSync(cmd)) spawn('open', [cmd], { detached: true, stdio: 'ignore' }).unref();
   } catch (e) { log('打不開重新登入視窗：', e.message); }
 }
-const netErr = (e) => e && /fetch|network|timeout|ENOTFOUND|ECONN|EAI_AGAIN/i.test(e.message || '');
 let { data: { user }, error: uErr } = await sb.auth.getUser();
 while (!user && netErr(uErr)) { // 開機時網路還沒好：等網路，不要跳視窗
   console.error('連不上網路，30 秒後再試…'); await new Promise((r) => setTimeout(r, 30_000));
@@ -62,7 +72,7 @@ while (!user && netErr(uErr)) { // 開機時網路還沒好：等網路，不要
 }
 if (!user) { // 開機時就是登出狀態：跳出登入視窗，然後等，不要結束（開機自動啟動時才不會一直重開）
   console.error('還沒登入。請輸入執行程式密碼（或執行 npm run login）。');
-  if (await autoLogin()) ({ data: { user } } = await sb.auth.getUser());
+  if ((await autoLogin()) === 'ok') ({ data: { user } } = await sb.auth.getUser());
   if (!user) askRelogin('啟動時沒有登入');
   while (!user) { await new Promise((r) => setTimeout(r, 30_000)); ({ data: { user } } = await sb.auth.getUser()); }
   reloginShown = false;
