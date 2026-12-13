@@ -54,7 +54,12 @@ async function askRelogin(why) {
     else if (fs.existsSync(cmd)) spawn('open', [cmd], { detached: true, stdio: 'ignore' }).unref();
   } catch (e) { log('打不開重新登入視窗：', e.message); }
 }
-let { data: { user } } = await sb.auth.getUser();
+const netErr = (e) => e && /fetch|network|timeout|ENOTFOUND|ECONN|EAI_AGAIN/i.test(e.message || '');
+let { data: { user }, error: uErr } = await sb.auth.getUser();
+while (!user && netErr(uErr)) { // 開機時網路還沒好：等網路，不要跳視窗
+  console.error('連不上網路，30 秒後再試…'); await new Promise((r) => setTimeout(r, 30_000));
+  ({ data: { user }, error: uErr } = await sb.auth.getUser());
+}
 if (!user) { // 開機時就是登出狀態：跳出登入視窗，然後等，不要結束（開機自動啟動時才不會一直重開）
   console.error('還沒登入。請輸入執行程式密碼（或執行 npm run login）。');
   if (await autoLogin()) ({ data: { user } } = await sb.auth.getUser());
@@ -66,7 +71,7 @@ log(`已登入：${user.email}`);
 await ensureAutoLogin(user);
 
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') askRelogin('SIGNED_OUT'); });
-setInterval(async () => { const { data, error } = await sb.auth.getUser(); if (!data?.user && error && !/fetch|network|timeout/i.test(error.message)) askRelogin(error.message); }, 5 * 60_000);
+setInterval(async () => { const { data, error } = await sb.auth.getUser(); if (!data?.user && error && !netErr(error)) askRelogin(error.message); }, 5 * 60_000);
 
 // 代跑主機（管理員）會替所有成員跑 AI；一般成員只跑自己的。
 const { data: isAdmin } = await sb.rpc('is_admin');
