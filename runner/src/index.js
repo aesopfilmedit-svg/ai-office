@@ -6,7 +6,7 @@ import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
 import { saveOutputs, backfillOutputs } from './outputs.js';
 import { startActivity } from './activity.js';
-import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken } from './quota.js';
+import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken, hostClaudeCred, refreshHostClaude } from './quota.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -103,7 +103,15 @@ async function checkClaudeQuota() {
   for (const [id, slot] of ready) {
     if (slot.kind !== 'claude' || Date.now() < (claudeNext.get(id) || 0)) continue;
     claudeNext.set(id, Date.now() + 10 * 60_000);
-    const token = slot.env?.CLAUDE_CODE_OAUTH_TOKEN || (slot.agent.owner === user.id ? hostClaudeToken() : null);
+    let token = slot.env?.CLAUDE_CODE_OAUTH_TOKEN || null;
+    if (!token && slot.agent.owner === user.id) {
+      let c = hostClaudeCred();
+      if (c && c.expiresAt && c.expiresAt < Date.now() + 60_000) { // 過期了就不要打 API（只會被擋），先讓 CLI 換新
+        if (await refreshHostClaude(cfg.agents?.claude?.command)) c = hostClaudeCred();
+        if (!c || c.expiresAt < Date.now()) continue;
+      }
+      token = c?.token || null;
+    }
     const q = await claudeUsage(token);
     if (q?.retryAfter) { claudeNext.set(id, Date.now() + Math.max(10 * 60, q.retryAfter) * 1000); continue; }
     saveQuota(id, q);

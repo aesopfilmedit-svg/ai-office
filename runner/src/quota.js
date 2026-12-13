@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 // 額度格式：{ five_hour: { used: 0~100, resets_at: 秒 }, seven_day: {...}, at: ISO 時間 }
 const sec = (v) => (v == null ? null : v > 1e12 ? Math.round(v / 1000) : Math.round(v));
@@ -77,12 +78,26 @@ function quotaFromFile(f) {
 
 // Claude：用帳號自己的登入向 Anthropic 查訂閱額度（跟 Claude Code 的 /usage 同一個來源）。
 // 代跑主機本人：從 macOS 鑰匙圈讀 Claude Code 的登入（第一次可能會跳出「允許存取鑰匙圈」，按「永遠允許」）。
-export function hostClaudeToken() {
+// 這台電腦本身 claude CLI 的登入（鑰匙圈）。token 大約 8 小時過期，CLI 跑過一次才會自己換新的。
+export function hostClaudeCred() {
   if (process.platform !== 'darwin') return null;
   try {
     const raw = execFileSync('security', ['find-generic-password', '-s', 'Claude Code-credentials', '-w'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    return JSON.parse(raw)?.claudeAiOauth?.accessToken || null;
+    const o = JSON.parse(raw)?.claudeAiOauth; if (!o?.accessToken) return null;
+    return { token: o.accessToken, expiresAt: +o.expiresAt || 0 };
   } catch { return null; }
+}
+export function hostClaudeToken() { return hostClaudeCred()?.token || null; }
+// 過期時讓 CLI 自己跑一次極小的指令，它就會換新 token（不自己拿 refresh token 去換，免得弄壞 CLI 的登入）
+let lastRefresh = 0;
+export async function refreshHostClaude(command = 'claude') {
+  if (Date.now() - lastRefresh < 8 * 3600e3) return false;
+  lastRefresh = Date.now();
+  try {
+    await promisify(execFile)(command, ['-p', '回覆 ok'], { encoding: 'utf8', timeout: 90_000, env: { ...process.env, AI_OFFICE_RUNNER: '1' } });
+    console.log('[quota] Claude 登入已自動更新');
+    return true;
+  } catch (e) { console.log('[quota] Claude 登入自動更新失敗：' + (e.message || e).toString().slice(0, 200)); return false; }
 }
 export async function claudeUsage(token) {
   if (!token) return null;
