@@ -308,3 +308,6 @@ dialog.conv .wh h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lkwho{margin:0 0 6px;padding:7px 10px;border-radius:8px;background:#fff3d6;color:#7a4b00;font-size:13px}.lkwho b{color:#c0392b}
 .or.none{--c:#bbb;grid-template-columns:auto minmax(0,1fr) auto}.or .nl{font-size:11px;color:#999}
 .qa.stale .q i{opacity:.35}.qs{display:block;margin-top:3px;font-size:11px;color:#c77d00}
+body.pending .act #bIn{display:none}body.pending .act button#bOut{display:inline-block}
+#pendList{display:flex;flex-direction:column;gap:5px}.pr1{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;background:#fff3d6;border-radius:8px;padding:5px 8px;font-size:13px}
+.pr1 small{color:#8a6a3a;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pr1 button{height:26px;padding:0 12px}

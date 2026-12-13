@@ -176,7 +176,7 @@ const free=()=>SP.filter(s=>s.o==null);
 function route(b,d){const atSpot=b.at&&Math.hypot(b.x-b.at.x,b.z-b.at.z)<.05&&!b.path.length;const start=atSpot?b.at.app:{x:b.x,z:b.z};
  return[...(atSpot?[start]:[]),...navPath(start,d.app),{x:d.x,z:d.z}]}
 function go(b,d,mode){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=route(b,d);b.dest=d;b.mode=mode;b.sit=false;b.y=0}
-function pickSpot(b){const f=free();if(!f.length)return null;if(b?.d?.barfly){const bar=f.filter(s=>s.sofa==='bar');if(bar.length)return pick(bar)}const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
+function pickSpot(b){const f=free();if(!f.length)return null;if(b?.d?.camp){const fire=f.filter(s=>s.where==='營火');if(fire.length)return pick(fire)}if(b?.d?.barfly){const bar=f.filter(s=>s.sofa==='bar');if(bar.length)return pick(bar)}const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
 function goSpot(b){const s=pickSpot(b);if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
 function goSeat(b){go(b,b.seat,'toSeat')}
 function say(b,text,dur){b.msg={text,until:now+dur};b.bub.textContent=text;b.bub.className='bub on'}
@@ -215,7 +215,7 @@ function sync(data){
  for(const d of data){if(!d.person){const col=COLS.indexOf(d.ownerId);d.seatRef=d.company?ROUND[d.team===0?0:3]:col>=0&&seats[d.team]?seats[d.team][col]:null;if(!d.seatRef)continue}
   seen.add(d.id);let b=bots.get(d.id);
   if(b&&(b.d.accessory!==d.accessory||!!b.person!==!!d.person)){removeBot(b);b=null}
-  if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);b.d=d;
+  if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);if(d.camp&&b.mode==='rest'&&b.at?.where!=='營火')b.timer=Math.min(b.timer||0,1.5);b.d=d;
   if(!d.person&&b.seat!==d.seatRef){b.seat=d.seatRef;if(b.mode==='seat'||b.mode==='toSeat')goSeat(b)}
   const busy=d.person?!!d.target:(d.state==='working'||d.state==='queued');
   if(d.state==='offline'){if(!b.hidden){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=[];b.hidden=true;b.mode='sleep'}}
@@ -288,7 +288,7 @@ function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className=
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
    if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep';tuck(b)}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
-  else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
+  else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.camp?b.at?.where!=='營火':b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){

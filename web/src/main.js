@@ -54,7 +54,7 @@ async function onboarding(user) {
 }
 
 /* ---------- 主畫面 ---------- */
-let office = null, me = null, guest = false, started = false;
+let office = null, me = null, guest = false, started = false, pending = false, admin = false;
 const ACTIVE = ['claude', 'codex']; // 辦公室只放這兩組
 const S = { profiles: new Map(), agents: new Map(), tasks: new Map(), projects: new Map() };
 let pf = '';
@@ -137,9 +137,8 @@ function officeViews(views) {
     const ts = [...S.tasks.values()].filter((t) => t.created_by === p.id && t.owner !== p.id);
     const act = ts.find((t) => t.status === 'running') || ts.find((t) => t.status === 'queued');
     const lastEnd = Math.max(today0().getTime(), ...ts.map((t) => new Date(t.finished_at || t.started_at || t.created_at).getTime()));
-    const idle = Date.now() - lastEnd;
     return { id: 'p-' + p.id, person: true, team: 0, ownerId: p.id, ownerName: p.display_name || '同事', accessory: p.accessory ?? 0, mine: p.id === me.id,
-      state: act ? 'helping' : 'idle', target: act?.agent_id || null, barfly: !act && idle > 30 * 60_000, sleepy: !act && idle > 5 * 3600_000, sleepAt: lastEnd + 5 * 3600_000 };
+      state: act ? 'helping' : 'idle', target: act?.agent_id || null, camp: !act, barfly: false, sleepy: false, sleepAt: lastEnd + 5 * 3600_000 }; // 沒連結 AI 的人：坐在營火區
   });
   return [...ai, ...people];
 }
@@ -170,6 +169,7 @@ function render() {
       + `<small>5h</small>${qc(v.a, 'five_hour')}<small>週</small>${qc(v.a, 'seven_day')}</div>`).join('');
   }).join('');
   $('othSec').hidden = !people.length;
+  if (admin) drawPending();
   $('runnerHint').hidden = !mine.length || mine.some((v) => v.state !== 'offline' && !OFF[v.a.kind]);
   // 今日完成
   const t0 = today0().getTime();
@@ -799,11 +799,12 @@ $('bOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 
 async function start(user) {
   if (started) return location.reload();
-  started = true; guest = !user; me = user || { id: null };
-  document.body.classList.toggle('guest', guest);
+  started = true; guest = !user || pending; me = user || { id: null };
+  document.body.classList.toggle('guest', guest); document.body.classList.toggle('pending', pending);
+  if (user && !pending) admin = !!(await sb.rpc('is_admin')).data;
   gate.hidden = true; $('app').hidden = false;
   await load();
-  $('hello').textContent = guest ? '你正在觀看（唯讀）。拖曳旋轉、滾輪縮放；要派工或操作請按右上角「登入」。' : `嗨，${S.profiles.get(me.id)?.display_name || ''}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`;
+  $('hello').textContent = pending ? `嗨，${S.profiles.get(me.id)?.display_name || ''}，你已經坐在營火區了。等管理員按「同意」後，就能連結 AI、派工和看專案。` : guest ? '你正在觀看（唯讀）。拖曳旋轉、滾輪縮放；要派工或操作請按右上角「登入」。' : `嗨，${S.profiles.get(me.id)?.display_name || ''}。拖曳旋轉、滾輪縮放；點自己的紀錄可以看結果。`;
   if (!office) {
     office = createOffice($('stage'), $('ov'));
     $('load')?.remove();
@@ -826,18 +827,37 @@ async function start(user) {
   setInterval(async () => { await load(); render(); }, 5 * 60_000); // 保險：定期整份重抓
 }
 
+/* ---------- 管理員：同意新加入的人 ---------- */
+let pendT = 0, pendList = [];
+async function drawPending(force) {
+  if (force || Date.now() - pendT > 60_000) { pendT = Date.now(); const { data } = await sb.rpc('pending_members'); pendList = data || []; }
+  $('pendSec').hidden = !pendList.length;
+  $('pendList').innerHTML = pendList.map((p) => `<div class="pr1"><b>${esc(p.display_name)}</b><small>${esc(p.email || '')}</small><button data-ok="${p.id}">同意</button></div>`).join('');
+}
+$('pendList').onclick = async (e) => {
+  const id = e.target.dataset?.ok; if (!id) return;
+  e.target.disabled = true; e.target.textContent = '處理中';
+  const { error } = await sb.rpc('approve_member', { uid: id });
+  if (error) { e.target.disabled = false; e.target.textContent = '失敗，再按一次'; e.target.title = error.message; return; }
+  drawPending(true);
+};
+
 /* ---------- 開機 ---------- */
 async function boot(session) {
   if (!session) return start(null); // 沒登入：唯讀觀看
   const user = session.user;
   const { data: ok } = await sb.rpc('is_member');
-  if (!ok) {
-    showGate(`<p class="err">${esc(user.email)} 還不在成員名單裡。</p><p>請管理員把這個 email 加進 Supabase 的 members 表。</p><button id="gOut">登出</button>`);
-    $('gOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
-    return;
-  }
+  pending = !ok; // 還沒被管理員同意：一樣進辦公室，坐在營火區，但只能看
   const { data: prof } = await sb.from('profiles').select('id').eq('id', user.id).maybeSingle();
-  if (!prof) return onboarding(user);
+  if (!prof) { // 第一次登入：名字用 email @ 前面那段，角色隨機，直接進辦公室（之後可以在「名字／角色」改）
+    const display_name = (user.email || '新同事').split('@')[0].slice(0, 20) || '新同事';
+    const { error } = await sb.from('profiles').insert({ id: user.id, display_name, accessory: Math.floor(Math.random() * FAMILIES.length) });
+    if (error && !/duplicate/i.test(error.message)) {
+      if (pending) return start(null); // 資料庫還沒升級：先用唯讀觀看
+      showGate(`<p class="err">建立個人資料失敗：${esc(error.message)}</p><button id="gOut">登出</button>`); $('gOut').onclick = async () => { await sb.auth.signOut(); location.reload(); }; return;
+    }
+  }
+  if (pending) return start(user);
   await sb.from('agents').upsert(KINDS.map((kind) => ({ owner: user.id, kind })), { onConflict: 'owner,kind', ignoreDuplicates: true });
   start(user);
 }
