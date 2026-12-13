@@ -795,7 +795,7 @@ $('fPw').onsubmit = async (e) => {
   if (!error) setTimeout(() => $('dPw').close(), 1800);
 };
 $('bIn').onclick = () => loginScreen();
-$('bOut').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('bOut').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); };
 
 async function start(user) {
   if (started) return location.reload();
@@ -854,7 +854,7 @@ async function boot(session) {
     const { error } = await sb.from('profiles').insert({ id: user.id, display_name, accessory: Math.floor(Math.random() * FAMILIES.length) });
     if (error && !/duplicate/i.test(error.message)) {
       if (pending) return start(null); // 資料庫還沒升級：先用唯讀觀看
-      showGate(`<p class="err">建立個人資料失敗：${esc(error.message)}</p><button id="gOut">登出</button>`); $('gOut').onclick = async () => { await sb.auth.signOut(); location.reload(); }; return;
+      showGate(`<p class="err">建立個人資料失敗：${esc(error.message)}</p><button id="gOut">登出</button>`); $('gOut').onclick = async () => { await sb.auth.signOut({ scope: 'local' }); location.reload(); }; return;
     }
   }
   if (pending) return start(user);
