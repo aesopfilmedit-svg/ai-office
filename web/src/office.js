@@ -8,7 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import {GTAOPass} from 'three/addons/postprocessing/GTAOPass.js';
 import {ShaderPass} from 'three/addons/postprocessing/ShaderPass.js';
 
-export const TEAMS=['Claude','Gemini','GPT','Codex'],KINDS=['claude','gemini','gpt','codex'],TC=['#e8875b','#5b8def','#2fbf8f','#a07cff'];
+export const TEAMS=['Claude','Gemini','GPT','Codex'],KINDS=['claude','gemini','gpt','codex'],TC=['#e8875b','#5b8def','#a07cff','#2fbf8f'];
 import {FAMILIES,makeChar} from './chars.js';
 import {buildNature} from './nature.js';
 export {FAMILIES};
