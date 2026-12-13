@@ -16,13 +16,6 @@ const sb = makeClient(cfg);
 cfg.agents.gpt = { enabled: cfg.agents.codex?.enabled !== false, ...(cfg.agents.gpt || {}) };
 if (!cfg.agents.gpt.command && cfg.agents.codex?.command) cfg.agents.gpt.command = cfg.agents.codex.command;
 
-const { data: { user } } = await sb.auth.getUser();
-if (!user) {
-  console.error('還沒登入。請先執行 npm run login。');
-  process.exit(1);
-}
-log(`已登入：${user.email}`);
-
 // 被登出時（例如在別處改了密碼）：寫 log，並在這台 Mac 跳出重新登入的視窗（同一次登出只跳一次）
 let reloginShown = false;
 function askRelogin(why) {
@@ -35,6 +28,15 @@ function askRelogin(why) {
     else if (fs.existsSync(cmd)) spawn('open', [cmd], { detached: true, stdio: 'ignore' }).unref();
   } catch (e) { log('打不開重新登入視窗：', e.message); }
 }
+let { data: { user } } = await sb.auth.getUser();
+if (!user) { // 開機時就是登出狀態：跳出登入視窗，然後等，不要結束（開機自動啟動時才不會一直重開）
+  console.error('還沒登入。請輸入執行程式密碼（或執行 npm run login）。');
+  askRelogin('啟動時沒有登入');
+  while (!user) { await new Promise((r) => setTimeout(r, 30_000)); ({ data: { user } } = await sb.auth.getUser()); }
+  reloginShown = false;
+}
+log(`已登入：${user.email}`);
+
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') askRelogin('SIGNED_OUT'); });
 setInterval(async () => { const { data, error } = await sb.auth.getUser(); if (!data?.user && error && !/fetch|network|timeout/i.test(error.message)) askRelogin(error.message); }, 5 * 60_000);
 
