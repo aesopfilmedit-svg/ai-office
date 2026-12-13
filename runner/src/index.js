@@ -1,4 +1,5 @@
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,9 +18,34 @@ cfg.agents.gpt = { enabled: cfg.agents.codex?.enabled !== false, ...(cfg.agents.
 if (!cfg.agents.gpt.command && cfg.agents.codex?.command) cfg.agents.gpt.command = cfg.agents.codex.command;
 
 // 被登出時（例如在別處改了密碼）：寫 log，並在這台 Mac 跳出重新登入的視窗（同一次登出只跳一次）
-let reloginShown = false;
-function askRelogin(why) {
-  if (reloginShown) return; reloginShown = true;
+// 自動登入：執行程式自己的登入密碼存在這台 Mac 的鑰匙圈（只有這個使用者讀得到），被登出就自己登回去，不用人輸入。
+const KC = 'ai-office-runner', EMAIL_FILE = path.join(os.homedir(), '.ai-office', 'runner-email');
+const kcGet = (email) => { try { return execFileSync('security', ['find-generic-password', '-s', KC, '-a', email, '-w'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null; } catch { return null; } };
+const kcSet = (email, pw) => execFileSync('security', ['add-generic-password', '-U', '-s', KC, '-a', email, '-w', pw], { stdio: 'ignore' });
+async function autoLogin() {
+  if (process.platform !== 'darwin') return false;
+  let email = null; try { email = fs.readFileSync(EMAIL_FILE, 'utf8').trim(); } catch {}
+  const pw = email && kcGet(email); if (!pw) return false;
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pw });
+  if (error || !data?.user) { log('自動登入失敗：', error?.message || ''); return false; }
+  log('🔑 已自動重新登入'); return true;
+}
+// 第一次：產生一組只有這台 Mac 知道的長密碼，設成這個帳號的執行程式密碼並存進鑰匙圈（人不需要記）
+async function ensureAutoLogin(u) {
+  if (process.platform !== 'darwin' || !u?.email) return;
+  try { fs.writeFileSync(EMAIL_FILE, u.email, { mode: 0o600 }); } catch {}
+  if (kcGet(u.email)) return;
+  const pw = crypto.randomBytes(24).toString('base64url');
+  const { error } = await sb.auth.updateUser({ password: pw });
+  if (error) { log('設定自動登入失敗：', error.message); return; }
+  try { kcSet(u.email, pw); log('🔑 已設定自動登入，以後被登出會自己登回去'); } catch (e) { log('存進鑰匙圈失敗：', e.message); }
+}
+let reloginShown = false, relogging = false;
+async function askRelogin(why) {
+  if (reloginShown || relogging) return; relogging = true;
+  const ok = await autoLogin(); relogging = false;
+  if (ok) return;
+  reloginShown = true;
   log(`⚠️ 執行程式被登出（${why}），派工和額度會停住，請重新登入。`);
   if (process.platform !== 'darwin') return;
   const home = os.homedir(), mjs = path.join(home, '.ai-office', 'relogin.mjs'), cmd = path.join(home, 'Desktop', 'AI工作室-重新登入.command');
@@ -31,11 +57,13 @@ function askRelogin(why) {
 let { data: { user } } = await sb.auth.getUser();
 if (!user) { // 開機時就是登出狀態：跳出登入視窗，然後等，不要結束（開機自動啟動時才不會一直重開）
   console.error('還沒登入。請輸入執行程式密碼（或執行 npm run login）。');
-  askRelogin('啟動時沒有登入');
+  if (await autoLogin()) ({ data: { user } } = await sb.auth.getUser());
+  if (!user) askRelogin('啟動時沒有登入');
   while (!user) { await new Promise((r) => setTimeout(r, 30_000)); ({ data: { user } } = await sb.auth.getUser()); }
   reloginShown = false;
 }
 log(`已登入：${user.email}`);
+await ensureAutoLogin(user);
 
 sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') askRelogin('SIGNED_OUT'); });
 setInterval(async () => { const { data, error } = await sb.auth.getUser(); if (!data?.user && error && !/fetch|network|timeout/i.test(error.message)) askRelogin(error.message); }, 5 * 60_000);
