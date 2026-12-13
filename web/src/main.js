@@ -796,7 +796,7 @@ $('fPw').onsubmit = async (e) => {
   $('pwGo').disabled = true;
   const { error } = await sb.auth.updateUser({ password: $('pw1').value });
   $('pwGo').disabled = false;
-  $('pwMsg').textContent = error ? '儲存失敗：' + error.message : '已儲存！現在可以在電腦上執行 npm run login。';
+  $('pwMsg').textContent = error ? '儲存失敗：' + error.message : '已儲存！代跑電腦要重新登入一次：在 Mac 桌面雙擊「AI工作室-重新登入」。';
   if (!error) setTimeout(() => $('dPw').close(), 1800);
 };
 $('bIn').onclick = () => loginScreen();

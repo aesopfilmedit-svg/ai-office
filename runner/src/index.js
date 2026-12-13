@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.js';
@@ -20,6 +22,21 @@ if (!user) {
   process.exit(1);
 }
 log(`已登入：${user.email}`);
+
+// 被登出時（例如在別處改了密碼）：寫 log，並在這台 Mac 跳出重新登入的視窗（同一次登出只跳一次）
+let reloginShown = false;
+function askRelogin(why) {
+  if (reloginShown) return; reloginShown = true;
+  log(`⚠️ 執行程式被登出（${why}），派工和額度會停住，請重新登入。`);
+  if (process.platform !== 'darwin') return;
+  const home = os.homedir(), mjs = path.join(home, '.ai-office', 'relogin.mjs'), cmd = path.join(home, 'Desktop', 'AI工作室-重新登入.command');
+  try {
+    if (fs.existsSync(mjs)) spawn(process.execPath, [mjs], { detached: true, stdio: 'ignore' }).unref();
+    else if (fs.existsSync(cmd)) spawn('open', [cmd], { detached: true, stdio: 'ignore' }).unref();
+  } catch (e) { log('打不開重新登入視窗：', e.message); }
+}
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT') askRelogin('SIGNED_OUT'); });
+setInterval(async () => { const { data, error } = await sb.auth.getUser(); if (!data?.user && error && !/fetch|network|timeout/i.test(error.message)) askRelogin(error.message); }, 5 * 60_000);
 
 // 代跑主機（管理員）會替所有成員跑 AI；一般成員只跑自己的。
 const { data: isAdmin } = await sb.rpc('is_admin');
