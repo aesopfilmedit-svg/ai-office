@@ -82,8 +82,8 @@ const B=(w,h,d,m,x,y,z,o={})=>add(rb(w,h,d,o.r??.03),m,x,y+h/2,z,o);
 const cyl=(rt,rbm,h,m,x,y,z,o={})=>add(new THREE.CylinderGeometry(rt,rbm,h,o.seg||20),m,x,y+h/2,z,o);
 // ---------- outdoor island ----------
 const N=buildNature(scene);
-// work area on the wooden deck: two rows of roomy workstations (Claude row, Codex row)
-const ROWS=[{team:0,dz:1.7,cz:2.85,aisle:3.8},{team:3,dz:4.95,cz:6.1,aisle:7.0}],SX=[20.0,24.0,28.0];
+// work area on the wooden deck: three rows of workstations (Claude, Gemini, Codex)
+const ROWS=[{team:0,dz:1.4,cz:2.35},{team:1,dz:3.6,cz:4.55},{team:3,dz:5.8,cz:6.75}],SX=[20.0,24.0,28.0];
 const seats={},deskLamps=[],PODS=[];const DY=N.DECK.top;
 const curveGeo=(r,h,th)=>new THREE.CylinderGeometry(r,r,h,28,1,true,-th/2,th);
 function execChair(x,z,ry){const g=new THREE.Group();g.position.set(x,DY,z);g.rotation.y=ry;scene.add(g);const P=(geo,m,px,py,pz)=>add(geo,m,px,py,pz,{p:g});
@@ -93,7 +93,7 @@ function execChair(x,z,ry){const g=new THREE.Group();g.position.set(x,DY,z);g.ro
  const back=P(rb(.62,.82,.14,.07),'chair',0,1.02,-.3);back.rotation.x=-.1;
  const hd=P(rb(.4,.2,.12,.05),'chair',0,1.53,-.36);hd.rotation.x=-.12;
  [-1,1].forEach(e=>{P(new THREE.BoxGeometry(.05,.24,.05),'metal',e*.33,.7,.02);P(rb(.1,.05,.36,.02),'black',e*.33,.84,.02)});return g}
-ROWS.forEach(({team,dz,cz,aisle})=>{PODS[team]=[34.9,dz];seats[team]=[];
+ROWS.forEach(({team,dz,cz})=>{PODS[team]=[34.9,dz];seats[team]=[];
  SX.forEach((x,i)=>{
   B(2.5,.07,1.05,'desk',x,DY+.72,dz,{r:.02});[-1,1].forEach(e=>B(.07,.72,.95,'deskLeg',x+e*1.18,DY,dz,{r:.01}));
   const R=1.25,mz=dz-.28,cZ=mz+R;
@@ -104,11 +104,9 @@ ROWS.forEach(({team,dz,cz,aisle})=>{PODS[team]=[34.9,dz];seats[team]=[];
   const lx=x+1.0;cyl(.09,.11,.03,'brass',lx,DY+.79,dz-.2,{seg:14});cyl(.012,.012,.42,'brass',lx,DY+.79,dz-.2,{seg:6});const bulb=add(new THREE.CylinderGeometry(.06,.15,.14,16,1,true),M.bulb,lx,DY+1.25,dz-.2,{cast:false});deskLamps.push([lx,dz-.2]);const lampI=deskLamps.length-1;
   if(i%2)cyl(.1,.08,.18,'pot',x-1.0,DY+.79,dz-.25,{seg:12}),add(new THREE.IcosahedronGeometry(.17,0),'leaf',x-1.0,DY+1.06,dz-.25);else cyl(.045,.04,.11,pick(['white','beanB','ceramic']),x-.85,DY+.79,dz+.1,{seg:10});
   execChair(x,cz,Math.PI);
-  seats[team].push({x,z:cz,y:DY+.32,ry:Math.PI,sit:1,pod:team,screen:sc,bulb,lampI,app:{x,z:aisle}})});
- B(.4,.025,.12,LED[team],18.85,DY+.79,dz,{cast:false,r:.01})});
-// partitions between each person's pair of desks (gap left open at the middle aisle)
+  seats[team].push({x,z:cz,y:DY+.32,ry:Math.PI,sit:1,pod:team,screen:sc,bulb,lampI,app:{x:x-2.0,z:cz}})});
+ B(.4,.025,.12,LED[team],18.85,DY+.79,dz,{cast:false,r:.01}).userData.nonav=1});
 mat('panel','#cdeee4',{r:.95});mat('panelFrame','#d4a877',{r:.8});
-[22.0,26.0].forEach(x=>[[0.95,3.4],[4.2,6.65]].forEach(([z0,z1])=>{B(.07,1.3,z1-z0,'panel',x,DY,(z0+z1)/2,{r:.02});B(.1,.05,z1-z0+.04,'panelFrame',x,DY+1.3,(z0+z1)/2,{r:.02,cast:false});[z0,z1].forEach(z=>B(.1,1.32,.06,'panelFrame',x,DY,z,{r:.02,cast:false}))}));
 // big round table for the company account: 6 seats
 const RT={x:32.4,z:4.1},ROUND=[];
 cyl(1.0,1.0,.07,'desk',RT.x,DY+.72,RT.z,{seg:36});cyl(.09,.12,.72,'deskLeg',RT.x,DY,RT.z,{seg:12});cyl(.5,.55,.04,'deskLeg',RT.x,DY,RT.z,{seg:24});
@@ -212,7 +210,7 @@ function sync(data){
  const seen=new Set();beds(data);
  COLS=[];COMPANY=null;for(const d of data){if(d.person)continue;if(d.company){COMPANY=COMPANY||d.ownerName;continue}if(!COLS.includes(d.ownerId))COLS.push(d.ownerId)}
  COLS=COLS.slice(0,3);
- for(const d of data){if(!d.person){const col=COLS.indexOf(d.ownerId);d.seatRef=d.company?ROUND[d.team===0?0:3]:col>=0&&seats[d.team]?seats[d.team][col]:null;if(!d.seatRef)continue}
+ for(const d of data){if(!d.person){const col=COLS.indexOf(d.ownerId);d.seatRef=d.company?ROUND[[0,2,0,4][d.team]]:col>=0&&seats[d.team]?seats[d.team][col]:null;if(!d.seatRef)continue}
   seen.add(d.id);let b=bots.get(d.id);
   if(b&&(b.d.accessory!==d.accessory||!!b.person!==!!d.person)){removeBot(b);b=null}
   if(!b)b=addBot(d);if(d.barfly&&!b.d?.barfly&&b.mode==='rest'&&b.at?.sofa!=='bar')b.timer=Math.min(b.timer||0,1.5);if(d.camp&&b.mode==='rest'&&b.at?.where!=='營火')b.timer=Math.min(b.timer||0,1.5);b.d=d;

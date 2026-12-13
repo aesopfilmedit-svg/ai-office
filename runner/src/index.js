@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.js';
-import { EXECUTORS, checkInstalled } from './executors.js';
+import { EXECUTORS, checkInstalled, agyLoggedIn } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
 import { saveOutputs, backfillOutputs } from './outputs.js';
@@ -49,7 +49,8 @@ async function refreshAgents() {
   for (const a of agents) {
     const acfg = cfg.agents[a.kind] || {};
     const mine = a.owner === user.id;
-    const env = installed[a.kind] ? envFor(a.owner, a.kind, mine) : null;
+    // Gemini（Antigravity）的登入在這台電腦的鑰匙圈：只有代跑主機本人、而且已登入時能用
+    const env = !installed[a.kind] ? null : a.kind === 'gemini' ? (mine && (await agyLoggedIn(acfg)) ? {} : null) : envFor(a.owner, a.kind, mine);
     const ok = env !== null;
     const was = ready.get(a.id);
     if (ok) {

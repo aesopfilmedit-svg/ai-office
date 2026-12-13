@@ -50,13 +50,28 @@ async function codex(prompt, cfg, ctx) {
   return { ok: r.code === 0, result, note: r.code === 0 ? null : tail(r.err) || `結束代碼 ${r.code}` };
 }
 
+// Gemini：Google 已停止讓個人帳號登入舊的 Gemini CLI，改用 Google 的 Antigravity 指令工具（agy）。
+// 登入存在這台電腦的鑰匙圈，所以目前只有代跑主機本人的 Gemini 能用。
+export const agyCmd = (cfg = {}) => cfg.agyCommand || (fs.existsSync(path.join(os.homedir(), '.local', 'bin', 'agy')) ? path.join(os.homedir(), '.local', 'bin', 'agy') : 'agy');
+let agyOk = { at: 0, ok: false };
+export async function agyLoggedIn(cfg) {
+  if (Date.now() - agyOk.at < 5 * 60_000) return agyOk.ok;
+  const r = await run(agyCmd(cfg), ['login', '--status'], { cwd: os.homedir(), env: { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
+  agyOk = { at: Date.now(), ok: r.code === 0 };
+  return agyOk.ok;
+}
 async function gemini(prompt, cfg, ctx) {
-  const args = ['-p', prompt, '--output-format', 'json', ...(cfg.extraArgs || [])];
-  const r = await run(cfg.command || 'gemini', args, ctx);
+  const args = ['-p', prompt, '--output-format', 'json', '--mode', cfg.mode || 'accept-edits', '--print-timeout', cfg.timeout || '30m', ...(cfg.model ? ['--model', cfg.model] : []), ...(cfg.extraArgs || [])];
+  const r = await run(agyCmd(cfg), args, { ...ctx, env: { ...(ctx.env || {}), AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
   let j = null;
-  try { j = JSON.parse(r.out); } catch {}
-  if (j) return { ok: r.code === 0 && !j.error, result: j.response ?? '', note: j.error ? tail(j.error.message || JSON.stringify(j.error), 200) : null };
-  return { ok: r.code === 0, result: r.out, note: r.code === 0 ? null : tail(r.err) || `結束代碼 ${r.code}` };
+  try { j = JSON.parse(r.out.slice(r.out.indexOf('{'))); } catch {}
+  const skipped = tail(r.err, 300); // 需要核准的動作在背景模式會被略過，只在 stderr 提示
+  if (j) {
+    const ok = r.code === 0 && j.status === 'SUCCESS';
+    if (!ok && /auth/i.test(j.error || '')) agyOk = { at: 0, ok: false };
+    return { ok, result: j.response ?? '', note: ok ? (skipped || null) : tail(j.error || skipped || `結束代碼 ${r.code}`, 300) };
+  }
+  return { ok: false, result: r.out, note: skipped || `結束代碼 ${r.code}` };
 }
 
 // GPT：用 ChatGPT 帳號（和 Codex 共用登入），只回文字、不動任何檔案。不需要 API 金鑰。
@@ -68,6 +83,7 @@ async function gpt(prompt, cfg, ctx) {
 export const EXECUTORS = { claude, codex, gemini, gpt };
 
 export async function checkInstalled(kind, cfg) {
-  const r = await run(cfg.command || (kind === 'gpt' ? 'codex' : kind), ['--version'], { cwd: os.homedir() });
+  const cmd = kind === 'gemini' ? agyCmd(cfg) : cfg.command || (kind === 'gpt' ? 'codex' : kind);
+  const r = await run(cmd, ['--version'], { cwd: os.homedir(), env: kind === 'gemini' ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {} });
   return r.code === 0;
 }

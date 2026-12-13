@@ -55,7 +55,7 @@ async function onboarding(user) {
 
 /* ---------- 主畫面 ---------- */
 let office = null, me = null, guest = false, started = false, pending = false, admin = false;
-const ACTIVE = ['claude', 'codex']; // 辦公室只放這兩組
+const ACTIVE = ['claude', 'gemini', 'codex']; // 辦公室放這三組（GPT 只代跑文字工作，不進辦公室）
 const S = { profiles: new Map(), agents: new Map(), tasks: new Map(), projects: new Map() };
 let pf = '';
 let lf = 'all';
@@ -715,7 +715,7 @@ $('fFam').onsubmit = async (e) => {
 };
 /* ---------- 連結我的 AI ---------- */
 const LK = ['claude', 'codex'];
-const OFF = { gemini: 'Google 已停止個人帳號登入，目前不使用' };
+const OFF = { gemini: '目前只有代跑主機本人能用：在代跑電腦桌面雙擊「AI工作室-登入Gemini」' };
 const LK_NOTE = { claude: '用 Claude 訂閱帳號登入', codex: '用 ChatGPT 帳號登入', gemini: '用 Google 帳號登入' };
 let lkReq = null, lkTimer = null;
 function lkRender() {
