@@ -114,3 +114,20 @@ export async function claudeUsage(token) {
     return Object.keys(q).length ? q : null;
   } catch { return null; }
 }
+
+// Gemini（Antigravity）：agy usage --json → command.data.groups[] 裡 "Gemini Models" 的 5h / weekly 額度。查詢不耗模型額度。
+export async function geminiQuota(cmd) {
+  try {
+    const { stdout } = await promisify(execFile)(cmd, ['usage', '--json'], { encoding: 'utf8', timeout: 30_000, env: { ...process.env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } });
+    const j = JSON.parse(stdout.slice(stdout.indexOf('{')));
+    const groups = j?.command?.data?.groups || j?.data?.groups || j?.groups || [];
+    const g = groups.find((x) => /gemini/i.test(x.name || '')); if (!g) return null;
+    const q = {};
+    for (const b of g.buckets || []) {
+      const k = b.window === '5h' ? 'five_hour' : b.window === 'weekly' ? 'seven_day' : null;
+      if (!k || b.remaining_fraction == null) continue;
+      q[k] = { used: Math.round((1 - b.remaining_fraction) * 1000) / 10, resets_at: b.reset_time ? Math.round(Date.parse(b.reset_time) / 1000) : null };
+    }
+    return Object.keys(q).length ? q : null;
+  } catch (e) { console.log('[quota] Gemini 額度查詢失敗：' + String(e.message || e).slice(0, 150)); return null; }
+}

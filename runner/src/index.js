@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, makeClient, KIND_NAME, startOfToday, log } from './common.js';
-import { EXECUTORS, checkInstalled, agyLoggedIn } from './executors.js';
+import { EXECUTORS, checkInstalled, agyLoggedIn, agyCmd } from './executors.js';
 import { envFor } from './accounts.js';
 import { handleLink } from './link.js';
 import { saveOutputs, backfillOutputs } from './outputs.js';
 import { startActivity } from './activity.js';
-import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken, hostClaudeCred, refreshHostClaude } from './quota.js';
+import { codexQuota, claudeFromStatus, claudeUsage, hostClaudeToken, hostClaudeCred, refreshHostClaude, geminiQuota } from './quota.js';
 
 const cfg = loadConfig();
 const sb = makeClient(cfg);
@@ -94,6 +94,9 @@ async function saveQuota(agentId, q) {
   const { error } = await sb.from('agents').update({ quota: merged }).eq('id', agentId);
   if (error) { if (!quotaColWarned) { quotaColWarned = true; log('記錄額度失敗（資料庫可能還沒加 quota 欄位）：', error.message); } return; }
   if (slot) slot.agent.quota = merged;
+}
+async function checkGeminiQuota() {
+  for (const [id, slot] of ready) if (slot.kind === 'gemini') saveQuota(id, await geminiQuota(agyCmd(slot.cfg)));
 }
 function checkCodexQuota() {
   for (const [id, slot] of ready) if (slot.kind === 'codex') saveQuota(id, codexQuota(slot.env?.CODEX_HOME));
@@ -218,6 +221,7 @@ async function runTask(task, slot) {
   if (cur?.status !== 'cancelled') {
     await sb.from('tasks').update({ status, note, cost_usd: cost, finished_at: new Date().toISOString() }).eq('id', task.id);
     if (status === 'done') saveOutputs(sb, { ...task, finished_at: new Date().toISOString() }, result);
+    if (slot.kind === 'gemini') checkGeminiQuota();
   }
   if (task.chain) await advanceChain(task, cur?.status === 'cancelled' ? 'cancelled' : status);
   log(`${status === 'done' ? '✔' : '✖'} ${who} 的 ${KIND_NAME[slot.kind]} ${status === 'done' ? '完成' : '失敗'}：${task.title}${note ? '（' + note + '）' : ''}`);
@@ -382,10 +386,10 @@ const activity = startActivity({
     const a = [...ready.values()].find((x) => x.agent.owner === user.id && x.kind === kind)?.agent;
     if (a) saveQuota(a.id, kind === 'claude' ? claudeFromStatus(rl) : rl);
   },
-  onStop: (kind) => { if (kind === 'codex') checkCodexQuota(); if (kind === 'claude') checkClaudeQuota(); },
+  onStop: (kind) => { if (kind === 'codex') checkCodexQuota(); if (kind === 'claude') checkClaudeQuota(); if (kind === 'gemini') checkGeminiQuota(); },
 });
-const quotaTimer = setInterval(() => { checkCodexQuota(); checkClaudeQuota(); }, 5 * 60_000);
-checkCodexQuota(); checkClaudeQuota();
+const quotaTimer = setInterval(() => { checkCodexQuota(); checkClaudeQuota(); checkGeminiQuota(); }, 5 * 60_000);
+checkCodexQuota(); checkClaudeQuota(); checkGeminiQuota();
 
 // ---------- 結束 ----------
 async function shutdown() {
