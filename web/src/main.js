@@ -722,9 +722,14 @@ function lkRender() {
   $('lkList').innerHTML = LK.map((k) => {
     const a = [...S.agents.values()].find((x) => x.owner === me.id && x.kind === k), i = KINDS.indexOf(k);
     const on = a && online(a);
-    return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開）' : LK_NOTE[k]}</small>
+    return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>${TEAMS[i]}</b><small>${on ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開：在 Mac 桌面雙擊「AI工作室-重新登入」）' : LK_NOTE[k]}</small>
       <button data-lk="${k}" data-act="link">${a?.runner_ready ? '重新連結' : '連結'}</button>${a?.runner_ready ? `<button data-lk="${k}" data-act="unlink">解除</button>` : ''}</div>`;
-  }).join('');
+  }).join('') + (() => { // Gemini：登入存在代跑電腦的鑰匙圈，只能在那台電腦上登入
+    const a = [...S.agents.values()].find((x) => x.owner === me.id && x.kind === 'gemini'), i = KINDS.indexOf('gemini');
+    const st = a && online(a) ? '✅ 已連結、上班中' : a?.runner_ready ? '已連結（代跑電腦目前沒開：在 Mac 桌面雙擊「AI工作室-重新登入」）'
+      : admin ? '在代跑電腦桌面雙擊「AI工作室-登入Gemini」，用 Google 帳號登入' : '目前只有代跑電腦的主人能連結 Gemini';
+    return `<div class="lk" style="--c:${TC[i]}"><span class="dot"></span><b>Gemini</b><small>${st}</small></div>`;
+  })();
   $('lkOpen').checked = !!S.profiles.get(me.id)?.open_dispatch; $('lkCo').checked = !!S.profiles.get(me.id)?.is_company;
   drawHo();
 }
