@@ -95,7 +95,8 @@ function quotaHtml(a) {
   const at = a.quota?.at ? Date.parse(a.quota.at) : 0, old = at && Date.now() - at > 3 * 3600e3;
   return `<div class="qa${old ? ' stale' : ''}">${rows}${old ? `<small class="qs">⚠ 額度資料停在 ${new Date(at).getMonth() + 1}/${new Date(at).getDate()} ${hm(a.quota.at)}，可能不準</small>` : ''}</div>`;
 }
-const online = (a) => a.runner_ready && a.last_seen && Date.now() - new Date(a.last_seen).getTime() < 90_000;
+// 心跳每 30 秒一次；給 5 分鐘緩衝，網路短暫斷線時角色才不會消失
+const online = (a) => a.runner_ready && a.last_seen && Date.now() - new Date(a.last_seen).getTime() < 5 * 60_000;
 function usedToday(agentId) {
   const t0 = today0().getTime();
   return [...S.tasks.values()].filter((t) => t.agent_id === agentId && t.started_at && new Date(t.started_at).getTime() >= t0 && t.status !== 'cancelled').length;
@@ -829,7 +830,10 @@ async function start(user) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, (p) => { if (p.new?.id) S.profiles.set(p.new.id, p.new); render(); })
     .subscribe();
   setInterval(render, 15_000); // 更新「已執行幾分鐘」和離線狀態
-  setInterval(async () => { await load(); render(); }, 5 * 60_000); // 保險：定期整份重抓
+  setInterval(async () => { await load(); render(); }, 2 * 60_000); // 保險：定期整份重抓（即時連線斷掉時也不會停在舊資料）
+  // 分頁切回來、電腦睡醒、網路恢復時，馬上重抓一次
+  const resync = async () => { if (document.visibilityState === 'visible') { await load(); render(); } };
+  document.addEventListener('visibilitychange', resync); addEventListener('online', resync); addEventListener('focus', resync);
 }
 
 /* ---------- 管理員：同意新加入的人 ---------- */

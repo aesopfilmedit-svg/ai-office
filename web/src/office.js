@@ -146,7 +146,12 @@ const NC=.25,NW=Math.ceil(RW/NC),ND=Math.ceil(RD/NC),RAD=.3,blocked=new Uint8Arr
  scene.traverse(o=>{if(!o.isMesh||o.userData.nonav||o.material?.isMeshBasicMaterial||!o.visible)return;bx.setFromObject(o);
   if(bx.min.y>1.0||bx.max.y<.12||bx.max.y-bx.min.y<.03)return;
   const x0=Math.max(0,Math.floor((bx.min.x-RAD)/NC)),x1=Math.min(NW-1,Math.floor((bx.max.x+RAD)/NC)),z0=Math.max(0,Math.floor((bx.min.z-RAD)/NC)),z1=Math.min(ND-1,Math.floor((bx.max.z+RAD)/NC));
-  for(let i=x0;i<=x1;i++)for(let k=z0;k<=z1;k++)blocked[k*NW+i]=1});
+  // rotated things (logs, benches…) only block their real footprint, not their whole axis-aligned box
+  const g=o.geometry;if(!g.boundingBox)g.computeBoundingBox();const lb=g.boundingBox,inv=new THREE.Matrix4().copy(o.matrixWorld).invert(),sc=new THREE.Vector3().setFromMatrixScale(o.matrixWorld),p=new THREE.Vector3();
+  const ym=Math.max(bx.min.y,.12),yM=Math.min(bx.max.y,1.0),ys=[ym,(ym+yM)/2,yM];
+  for(let i=x0;i<=x1;i++)for(let k=z0;k<=z1;k++){if(blocked[k*NW+i])continue;const cx=(i+.5)*NC,cz=(k+.5)*NC;
+   for(const y of ys){p.set(cx,y,cz).applyMatrix4(inv);const rx=RAD/(sc.x||1),ry=RAD/(sc.y||1),rz=RAD/(sc.z||1);
+    if(p.x>=lb.min.x-rx&&p.x<=lb.max.x+rx&&p.y>=lb.min.y-ry&&p.y<=lb.max.y+ry&&p.z>=lb.min.z-rz&&p.z<=lb.max.z+rz){blocked[k*NW+i]=1;break}}}});
  for(let i=0;i<NW;i++)for(let k=0;k<ND;k++){const x=(i+.5)*NC,z=(k+.5)*NC;if(x<RAD+.15||z<RAD+.15||x>RW-RAD||z>RD-RAD||N.blockedWater(x,z))blocked[k*NW+i]=1}}
 const cellOf=(x,z)=>[Math.min(NW-1,Math.max(0,Math.floor(x/NC))),Math.min(ND-1,Math.max(0,Math.floor(z/NC)))];
 function nearFree(i,k){if(!blocked[k*NW+i])return[i,k];for(let r=1;r<40;r++)for(let a=-r;a<=r;a++)for(const [di,dk] of [[a,-r],[a,r],[-r,a],[r,a]]){const x=i+di,z=k+dk;if(x>=0&&z>=0&&x<NW&&z<ND&&!blocked[z*NW+x])return[x,z]}return[i,k]}
@@ -160,7 +165,11 @@ function navPath(from,to){
   for(let di=-1;di<=1;di++)for(let dk=-1;dk<=1;dk++){if(!di&&!dk)continue;const ni=ci+di,nk=ck+dk;if(ni<0||nk<0||ni>=NW||nk>=ND)continue;const n=nk*NW+ni;if(blocked[n]||done[n])continue;
    if(di&&dk&&(blocked[ck*NW+ni]||blocked[nk*NW+ci]))continue;const ng=g[c]+(di&&dk?1.414:1);if(ng<g[n]){g[n]=ng;prev[n]=c;open.push(n)}}}
  const cells=[];for(let c=G;c!==-1;c=prev[c]){cells.push(c);if(c===S)break}cells.reverse();
- if(cells[0]!==S)return[{x:to.x,z:to.z}];
+ if(cells[0]!==S){navPath.fails=(navPath.fails||0)+1;
+  // no route: walk to the reachable cell closest to the goal (never straight through the river); the caller then hops to the seat
+  let best=S,bd=Infinity;for(let c=0;c<NW*ND;c++)if(done[c]){const d=h(c);if(d<bd){bd=d;best=c}}
+  const cs=[];for(let c=best;c!==-1;c=prev[c]){cs.push(c);if(c===S)break}cs.reverse();
+  const out=cs.slice(1).map(c=>({x:(c%NW+.5)*NC,z:(Math.floor(c/NW)+.5)*NC}));out.broken=true;return out}
  let pts=cells.map(c=>({x:(c%NW+.5)*NC,z:(Math.floor(c/NW)+.5)*NC}));pts[0]={x:from.x,z:from.z};pts[pts.length-1]={x:to.x,z:to.z};
  const out=[pts[0]];let a=0;while(a<pts.length-1){let b=pts.length-1;while(b>a+1&&!clear(pts[a].x,pts[a].z,pts[b].x,pts[b].z))b--;out.push(pts[b]);a=b}
  return out.slice(1)}
@@ -172,15 +181,26 @@ const bots=new Map();const list=()=>[...bots.values()];
 function place(b,p){b.at=p;b.x=p.x;b.z=p.z;b.y=p.y||0;b.ry=p.ry;b.sit=!!p.sit}
 const free=()=>SP.filter(s=>s.o==null);
 function route(b,d){const atSpot=b.at&&Math.hypot(b.x-b.at.x,b.z-b.at.z)<.05&&!b.path.length;const start=atSpot?b.at.app:{x:b.x,z:b.z};
- return[...(atSpot?[start]:[]),...navPath(start,d.app),{x:d.x,z:d.z}]}
+ const np=navPath(start,d.app);return[...(atSpot?[start]:[]),...np,{x:d.x,z:d.z,hop:np.broken?1:0}]}
 function go(b,d,mode){if(b.spot){b.spot.o=null;b.spot=null}if(convo&&(convo.a===b||convo.b===b))endConvo();b.path=route(b,d);b.dest=d;b.mode=mode;b.sit=false;b.y=0}
-function pickSpot(b){const f=free();if(!f.length)return null;if(b?.d?.camp){const fire=f.filter(s=>s.where==='營火');if(fire.length)return pick(fire)}if(b?.d?.barfly){const bar=f.filter(s=>s.sofa==='bar');if(bar.length)return pick(bar)}const fi=f.filter(s=>s.where==='河邊'),so=f.filter(s=>s.sofa);const r=Math.random();return fi.length&&r<.25?pick(fi):so.length&&r<.6?pick(so):pick(f)}
-function goSpot(b){const s=pickSpot(b);if(!s)return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
+// everyone sees the same picture: where idle characters hang out is decided by the clock (2-minute slots)
+// and their ids, not by chance, so every screen puts the same character on the same spot
+const SLOT=120,hsh=t=>{let h=2166136261;for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
+let planKey='',plan=new Map();
+const restWanted=d=>d.person?!d.target&&!(d.sleepy&&d.bed):!['offline','working','queued'].includes(d.state)&&!(d.sleepy&&d.bed);
+function planSpots(){const slot=Math.floor(Date.now()/1000/SLOT);const bs=list().filter(b=>restWanted(b.d)).sort((a,b)=>a.id<b.id?-1:1);
+ const key=slot+'|'+bs.map(b=>b.id+(b.d.camp?'c':b.d.barfly?'b':'')).join(',');if(key===planKey)return plan;planKey=key;plan=new Map();const used=new Set();
+ for(const b of bs){let cand=b.d.camp?SP.filter(s=>s.where==='營火'):b.d.barfly?SP.filter(s=>s.sofa==='bar'):SP;if(!cand.length)cand=SP;
+  const h=hsh(b.id+':'+slot);let sp=null;for(let j=0;j<cand.length&&!sp;j++){const c=cand[(h+j)%cand.length];if(!used.has(c))sp=c}
+  if(!sp)sp=SP.find(c=>!used.has(c))||null;if(sp){used.add(sp);plan.set(b.id,sp)}}
+ return plan}
+function pickSpot(b){return planSpots().get(b.id)||null}
+function goSpot(b){const s=pickSpot(b);if(!s)return;if(b.spot===s&&(b.mode==='rest'||b.mode==='toSpot'))return;go(b,s,'toSpot');s.o=b.id;b.spot=s}
 function goSeat(b){go(b,b.seat,'toSeat')}
 function say(b,text,dur){b.msg={text,until:now+dur};b.bub.textContent=text;b.bub.className='bub on'}
 function shortName(d){if(d.person)return d.mine?'你':d.ownerName;return d.mine?`你的 ${TEAMS[d.team]}`:`${d.ownerName}的 ${TEAMS[d.team]}`}
 function addBot(d){
- const b={id:d.id,team:d.team,d,person:!!d.person,path:[],mode:'rest',timer:rnd(2,8),msg:null,...makeBot(d.team,d.accessory,d.mine,d.person?PERSON_C:null)};
+ const b={id:d.id,team:d.team,d,person:!!d.person,path:[],mode:'rest',timer:rnd(2,8),msg:null,fresh:true,...makeBot(d.team,d.accessory,d.mine,d.person?PERSON_C:null)};
  b.seat=d.person?{x:rnd(0,20),z:0,app:{x:0,z:0}}:d.seatRef;
  b.bub=document.createElement('div');b.bub.className='bub';
  b.pr=document.createElement('div');b.pr.className='pr';b.pr.innerHTML=`<i style="background:${TC[d.team]}"></i><span></span>`;
@@ -225,6 +245,8 @@ function sync(data){
   else{if(busy&&b.mode!=='toSeat'&&b.mode!=='seat')goSeat(b);if(!busy&&(b.mode==='toSeat'||b.mode==='seat'))goSpot(b)}
   b.nm.textContent=d.ownerName;b.nm.style.display=d.ownerName?'':'none'}
  for(const b of list())if(!seen.has(b.id))removeBot(b);
+ // characters that just appeared start right where everyone else sees them
+ {const P=planSpots();for(const b of list()){if(!b.fresh)continue;b.fresh=false;const sp=P.get(b.id);if(b.mode!=='rest'||!sp)continue;if(b.spot)b.spot.o=null;sp.o=b.id;b.spot=sp;b.path=[];place(b,sp)}}
  // people helping someone's AI: walk to that desk (first come stands closest)
  const ranks={};for(const b of list()){if(!b.person||!b.wantHelp&&b.mode!=='help'&&b.mode!=='toHelp')continue;const T=bots.get(b.d.target);if(!T||T.hidden){b.wantHelp=false;continue}
   const r=ranks[T.id]=(ranks[T.id]??-1)+1;if(!b.wantHelp)continue;b.wantHelp=false;const sp=helpSpot(b,T,r);if(!sp)continue;b.helpFor=b.d.target;
@@ -241,8 +263,8 @@ function convoTick(dt){
  const on=list().filter(b=>b.mode==='rest'&&b.at&&b.at.sofa);
  for(const kind of new Set(on.map(b=>b.at.sofa))){const g=on.filter(b=>b.at.sofa===kind).sort((x,y)=>x.at.si-y.at.si);if(g.length<2)continue;
   let a=g[0],b=g[1];for(let i=0;i+1<g.length;i++)if(g[i+1].at.si-g[i].at.si===1){a=g[i];b=g[i+1];break}
-  const wk=list().filter(x=>x.mode==='seat'&&x.d.state==='working');let lines=pick(TALK);if(lines[0].includes('{w}')&&!wk.length)lines=TALK[5];
-  const w=wk.length?shortName(pick(wk).d):'';convo={a,b,lines:lines.map(l=>l.replace('{w}',w)),i:0,next:now};return}}
+  const wk=list().filter(x=>x.mode==='seat'&&x.d.state==='working');let lines=TALK[hsh(a.id+b.id+Math.floor(Date.now()/1000/SLOT))%TALK.length];if(lines[0].includes('{w}')&&!wk.length)lines=TALK[5];
+  const w=wk.length?shortName(wk.sort((x,y)=>x.id<y.id?-1:1)[0].d):'';convo={a,b,lines:lines.map(l=>l.replace('{w}',w)),i:0,next:now};return}}
 /* ---------- easter eggs ---------- */
 // 1) fishing: idle characters at the river bank cast a rod; now and then a fish jumps out
 const rodM=new THREE.MeshStandardMaterial({color:'#6b4a2e',roughness:.6}),lineM=new THREE.LineBasicMaterial({color:'#f4f1ea'}),bobM=new THREE.MeshStandardMaterial({color:'#e2452f',roughness:.5}),fishM=new THREE.MeshStandardMaterial({color:'#f08a3c',roughness:.4,metalness:.2});
@@ -281,12 +303,12 @@ renderer.domElement.addEventListener('pointerdown',e=>downAt=[e.clientX,e.client
 renderer.domElement.addEventListener('pointerup',e=>{if(!downAt||Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>6)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);
  const hit=ray.intersectObjects(N.TENTS.map(t=>t.g),true)[0];if(!hit){if(peek&&!peek.back){peek.back=true;list().forEach(b=>{if(b.hidden)b.sleepUntil=0})}return}let o=hit.object;while(o&&!N.TENTS.some(t=>t.g===o))o=o.parent;const i=N.TENTS.findIndex(t=>t.g===o);if(i>=0)peekTent(i)});
 renderer.domElement.addEventListener('pointermove',e=>{if(e.buttons)return;const r=renderer.domElement.getBoundingClientRect();ptr.set((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);ray.setFromCamera(ptr,cam);renderer.domElement.style.cursor=ray.intersectObjects(N.TENTS.map(t=>t.g),true).length?'pointer':''});
-function step(dt){now+=dt;fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
+function step(dt){now+=dt;const P=planSpots();fishTick(dt);if(tipUntil&&now>tipUntil){tip.className='bub';tipUntil=0}
  for(const b of list()){if(b.hidden){if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}continue}
   if(b.path.length){const p=b.path[0],dx=p.x-b.x,dz=p.z-b.z,d=Math.hypot(dx,dz),v=3.2*dt;if(d>1e-3)b.ry=Math.atan2(dx,dz);
-   if(d<=v){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep';tuck(b)}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
+   if(d<=v||p.hop){b.x=p.x;b.z=p.z;b.path.shift();if(!b.path.length){place(b,b.dest);if(b.mode==='toSeat')b.mode='seat';else if(b.mode==='toTent'){b.hidden=true;b.mode='sleep';tuck(b)}else if(b.mode==='toHelp'){b.mode='help'}else{b.mode='rest';b.timer=rnd(9,20)}}}
    else{b.x+=dx/d*v;b.z+=dz/d*v}}
-  else if(b.mode==='rest'){b.timer-=dt;if(b.timer<=0){const atBar=b.at?.sofa==='bar';if(b.d.camp?b.at?.where!=='營火':b.d.barfly?!atBar:Math.random()<.5)goSpot(b);else b.timer=rnd(6,12)}}
+  else if(b.mode==='rest'||b.mode==='toSpot'){const sp=P.get(b.id);if(sp&&b.spot!==sp)goSpot(b)}
   if(b.msg&&now>b.msg.until){b.msg=null;b.bub.className='bub'}}
  convoTick(dt)}
 function animBots(t){

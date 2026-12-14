@@ -188,7 +188,7 @@ for(let i=0;i<9;i++){const l=add(new THREE.CylinderGeometry(.08,.08,.8,6),trunkM
 // ---------- night decorations: string lights over the work deck, bridge lanterns, more bar lights ----------
 {const bp=[];const sag=(a,b,h,dip,n)=>new THREE.QuadraticBezierCurve3(new THREE.Vector3(a[0],h,a[1]),new THREE.Vector3((a[0]+b[0])/2,h-dip,(a[1]+b[1])/2),new THREE.Vector3(b[0],h,b[1])).getPoints(n).forEach(p=>bp.push(p));
  // work deck: low strand only along the back and left edges, so nothing hangs over the desks
- const E=[[34.25,.85],[30,.85],[26,.85],[22,.85],[18.15,.85],[18.15,4.2],[18.15,7.55]];
+ const E=[[34.25,.85],[30,.85],[26,.85],[22,.85],[17.75,.85],[17.75,4.2],[17.75,7.55]];
  E.forEach(([x,z])=>{cyl(.04,.05,1.7,wood2,x,.08,z,8);add(new THREE.SphereGeometry(.06,10,8),wood,x,1.8,z,{cast:false})});
  for(let i=0;i<E.length-1;i++)sag(E[i],E[i+1],1.75,.3,12);
  // camp: extra strand between the tents
